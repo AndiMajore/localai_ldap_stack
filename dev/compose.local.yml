@@ -1,0 +1,38 @@
+# Run the stack on a workstation without Apache. Adds on top of the production docker-compose.yml:
+#   - Traefik serves plain HTTP directly on port 80 (no Apache, no certificates):
+#     http://ai.${DOMAIN}, http://auth.${DOMAIN}  (DOMAIN=localtest.me resolves to 127.0.0.1)
+#   - laptop sizing (small model set, at most 2 models loaded, 10 min idle unload)
+#
+# Works with any LDAP configured in .env, e.g. your real directory:
+#   docker compose -f docker-compose.yml -f dev/compose.local.yml up -d
+# With the test directory (alice, bob, carol) add dev/compose.testldap.yml, see dev/README.md.
+# Never use this outside a local machine: passwords and API keys travel unencrypted.
+
+services:
+  traefik:
+    environment:
+      PUBLIC_SCHEME: http
+    ports: !override
+      - "80:80"
+
+  authentik-server:
+    environment:
+      PUBLIC_SCHEME: http
+
+  authentik-worker:
+    environment:
+      PUBLIC_SCHEME: http
+
+  authentik-blueprint:
+    environment:
+      PUBLIC_SCHEME: http
+
+  localai:
+    environment:
+      LOCALAI_BASE_URL: http://ai.${DOMAIN}
+      LOCALAI_OIDC_ISSUER: http://auth.${DOMAIN}/application/o/localai/
+      LOCALAI_PRELOAD_MODELS_CONFIG: /preload-dev/laptop.yaml
+      LOCALAI_MAX_ACTIVE_BACKENDS: 2
+      LOCALAI_WATCHDOG_IDLE_TIMEOUT: 10m
+    volumes:
+      - ./dev/localai/preload:/preload-dev:ro

@@ -39,8 +39,8 @@ entries:
       bind_cn: !Env LDAP_BIND_DN
       bind_password: !Env LDAP_BIND_PASSWORD
       base_dn: !Env LDAP_BASE_DN
-      additional_user_dn: !Env [LDAP_USER_DN, ou=people]
-      additional_group_dn: !Env [LDAP_GROUP_DN, ou=groups]
+      additional_user_dn: !Env [LDAP_USER_DN, ""]
+      additional_group_dn: !Env [LDAP_GROUP_DN, ""]
       user_object_filter: !Env [LDAP_USER_FILTER, (objectClass=inetOrgPerson)]
       group_object_filter: !Env [LDAP_GROUP_FILTER, (objectClass=groupOfNames)]
       group_membership_field: !Env [LDAP_GROUP_MEMBERSHIP_FIELD, member]
@@ -120,6 +120,9 @@ entries:
       name: "Embedder stack: require ai-api-users"
 
   # Only members of the LDAP group API_USERS_GROUP (default "ai-api-users") may use the application.
+  # Empty API_USERS_GROUP: no group check; every user synced via LDAP_USER_FILTER may log in
+  # (for directories where the filter already restricts access, e.g. with memberOf=...).
+  # Local Authentik accounts (akadmin) are still refused.
   # An expression policy (instead of a group binding) does not depend on the
   # group object existing before the first LDAP sync.
   - model: authentik_policies_expression.expressionpolicy
@@ -127,7 +130,17 @@ entries:
     identifiers:
       name: "Embedder stack: require API users group"
     attrs:
-      expression: !Format ['return ak_is_group_member(request.user, name="%s")', !Env [API_USERS_GROUP, ai-api-users]]
+      expression: !Format
+        - |
+          group = "%s"
+          if group:
+              return ak_is_group_member(request.user, name=group)
+          # No group configured: allow users synced from the LDAP source (i.e. matched by
+          # LDAP_USER_FILTER), but not local Authentik accounts such as akadmin.
+          return request.user.sources.filter(slug="openldap").exists()
+        # Default "" on purpose: !Env treats an empty variable like a missing one and would use
+        # its default. The real default (ai-api-users when unset) comes from docker-compose.yml.
+        - !Env [API_USERS_GROUP, ""]
 
   - model: authentik_policies.policybinding
     identifiers:

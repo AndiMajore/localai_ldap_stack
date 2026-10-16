@@ -1,12 +1,7 @@
-# Local development override. Adds on top of the production docker-compose.yml:
-#   - a test OpenLDAP directory (users alice, bob, carol), seeded on start
-#   - no Apache: Traefik serves plain HTTP directly on port 80 (no certificates needed)
-#   - laptop sizing (small model set, at most 2 models loaded, 10 min idle unload)
-#
-# Run from the repository root (paths below are relative to it):
-#   docker compose -f docker-compose.yml -f dev/compose.dev.yml up -d
-# The .env must point the LDAP_* settings at the test directory, see dev/.env.example.
-# Never use this outside a local machine: passwords and API keys travel unencrypted.
+# Test LDAP directory for development: OpenLDAP with the users alice, bob and carol, seeded on
+# start. Use on top of dev/compose.local.yml:
+#   docker compose -f docker-compose.yml -f dev/compose.local.yml -f dev/compose.testldap.yml up -d
+# The .env must point the LDAP_* settings at this directory, see dev/.env.example.
 
 services:
   openldap:
@@ -48,37 +43,10 @@ services:
         condition: service_healthy
     networks: [backend]
 
-  traefik:
-    environment:
-      PUBLIC_SCHEME: http
-    # No Apache in dev: publish Traefik directly on port 80.
-    ports: !override
-      - "80:80"
-
-  authentik-server:
-    environment:
-      PUBLIC_SCHEME: http
-
   authentik-worker:
-    environment:
-      PUBLIC_SCHEME: http
     depends_on:
       ldap-seed:
         condition: service_completed_successfully
-
-  authentik-blueprint:
-    environment:
-      PUBLIC_SCHEME: http
-
-  localai:
-    environment:
-      LOCALAI_BASE_URL: http://ai.${DOMAIN}
-      LOCALAI_OIDC_ISSUER: http://auth.${DOMAIN}/application/o/localai/
-      LOCALAI_PRELOAD_MODELS_CONFIG: /preload-dev/laptop.yaml
-      LOCALAI_MAX_ACTIVE_BACKENDS: 2
-      LOCALAI_WATCHDOG_IDLE_TIMEOUT: 10m
-    volumes:
-      - ./dev/localai/preload:/preload-dev:ro
 
 volumes:
   ldap-data: {}

@@ -1,27 +1,35 @@
 # Local development
 
 Everything in this folder is for running the stack on a workstation. It is not used in production.
+Two override files go on top of the production `docker-compose.yml`:
 
-`dev/compose.dev.yml` is an override on top of the production `docker-compose.yml` and adds:
+| File | Adds |
+|---|---|
+| `dev/compose.local.yml` | **No Apache**: Traefik serves plain HTTP directly on port 80 (`http://ai.localtest.me`, `http://auth.localtest.me`), no certificates. **Laptop sizing**: small decision-model set (`dev/localai/preload/laptop.yaml`), at most 2 models loaded, 10 min idle unload. |
+| `dev/compose.testldap.yml` | **A test LDAP directory** (`openldap`) with the users `alice`, `bob` and `carol`, plus `ldap-seed`, which sets their passwords on start. |
 
-- **A test LDAP directory** (`openldap`) with the users `alice`, `bob` and `carol`, plus `ldap-seed`, which sets
-  their passwords on start.
-- **No Apache**: Traefik is published directly on port 80 and serves plain HTTP, so no certificates are needed
-  (`http://ai.localtest.me`, `http://auth.localtest.me`).
-- **Laptop sizing**: a small decision-model set (`dev/localai/preload/laptop.yaml`), at most 2 models loaded, 10 min
-  idle unload.
+## Start with your real LDAP / AD
 
-## Start
+Use the production `.env` (with your directory's `LDAP_*` settings) and `DOMAIN=localtest.me`:
 
-Run all commands from the repository root:
+```bash
+docker compose -f docker-compose.yml -f dev/compose.local.yml up -d
+```
+
+Then open <http://ai.localtest.me>, choose **Sign in with SSO** and log in with a directory account that passes the
+user filter / group. Users must have been synced first: Authentik syncs every 2 h, or press *Run sync* on the LDAP
+source in the Authentik admin UI (<http://auth.localtest.me/if/admin/>, user `akadmin`).
+
+## Start with the test directory
 
 ```bash
 cp dev/.env.example .env
 dev/scripts/gen-secrets.sh        # fills the empty secrets, including the test-directory passwords
-docker compose -f docker-compose.yml -f dev/compose.dev.yml up -d
+docker compose -f docker-compose.yml -f dev/compose.local.yml -f dev/compose.testldap.yml up -d
 ```
 
-Tip (fish): `alias dc 'docker compose -f docker-compose.yml -f dev/compose.dev.yml'`, then `dc up -d`, `dc logs -f localai`, …
+Tip (fish): `alias dc 'docker compose -f docker-compose.yml -f dev/compose.local.yml -f dev/compose.testldap.yml'`,
+then `dc up -d`, `dc logs -f localai`, …
 
 Passwords and API keys travel unencrypted in this mode. Use it on localhost only.
 
@@ -65,7 +73,7 @@ behind a local Apache, e.g. the `httpd:2.4` image with `--network host` and the 
 `config/apache/embedder-stack.conf.example`, with a self-signed certificate for `ai.localtest.me` / `auth.localtest.me`.
 Put the self-signed CA into `config/ca/` so LocalAI trusts it, and run the test scripts with
 `SCHEME=https CURL_CA_BUNDLE=<ca.crt> REQUESTS_CA_BUNDLE=<ca.crt>`. You still need the test directory, so keep the
-`openldap` / `ldap-seed` services from `dev/compose.dev.yml` in a small extra override.
+`dev/compose.testldap.yml` override on top.
 
 ## Troubleshooting
 

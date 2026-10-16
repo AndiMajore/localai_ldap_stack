@@ -4,18 +4,27 @@
 {{ $publicHttps := ne (env "PUBLIC_SCHEME") "http" }}
 http:
   routers:
-    # 1) Generative / non-goal endpoints are never exposed, even though LocalAI
-    #    would serve them (e.g. Tev1 also answers chat completions).
+    # 1) Endpoints outside the scope of this stack (image/audio/video generation, realtime,
+    #    agents, fine-tuning, ...) are never exposed, even though LocalAI would serve them.
     ai-blocked:
-      rule: "Host(`ai.{{ $domain }}`) && (PathRegexp(`^/(v1/)?(chat|completions|edits|messages|responses|engines|images|audio|tts|text-to-speech|vad|detection|face|voice|video|3d|sound-generation|realtime|mcp|tokenize|detokenize|moderations|stores)(/|$)`) || PathPrefix(`/api/fine-tuning`) || PathPrefix(`/api/quantization`) || PathPrefix(`/api/pii`) || PathPrefix(`/api/voice-profiles`) || PathPrefix(`/api/agents`))"
+      rule: "Host(`ai.{{ $domain }}`) && (PathRegexp(`^/(v1/)?(engines|audio|tts|text-to-speech|vad|detection|face|voice|video|3d|sound-generation|realtime|mcp|tokenize|detokenize|moderations|stores)(/|$)`) || PathPrefix(`/api/fine-tuning`) || PathPrefix(`/api/quantization`) || PathPrefix(`/api/pii`) || PathPrefix(`/api/voice-profiles`) || PathPrefix(`/api/agents`))"
       priority: 1000
       entryPoints: [web]
       middlewares: [deny-all]
       service: localai
 
-    # 2) The inference API: embeddings, rerank, decisions. Rate-limited per API key.
+    # 1b) Image generation: admins only. The admin-only middleware asks LocalAI whether the
+    #     request's login (API key or browser session) belongs to an admin.
+    ai-images-admin:
+      rule: "Host(`ai.{{ $domain }}`) && PathRegexp(`^/(v1/)?images/`)"
+      priority: 1100
+      entryPoints: [web]
+      middlewares: [admin-only, api-ratelimit, api-bodylimit, secure-headers]
+      service: localai
+
+    # 2) The inference API: embeddings, rerank, decisions, chat/completions. Rate-limited per API key.
     ai-api:
-      rule: "Host(`ai.{{ $domain }}`) && (Path(`/v1/embeddings`) || Path(`/embeddings`) || Path(`/v1/rerank`) || Path(`/v1/systemone`) || PathPrefix(`/v1/systemone/`))"
+      rule: "Host(`ai.{{ $domain }}`) && (Path(`/v1/embeddings`) || Path(`/embeddings`) || Path(`/v1/rerank`) || Path(`/v1/systemone`) || PathPrefix(`/v1/systemone/`) || PathRegexp(`^/(v1/)?(chat/completions|completions|responses|messages|edits)(/|$)`))"
       priority: 500
       entryPoints: [web]
       middlewares: [api-ratelimit, api-bodylimit, secure-headers]
@@ -36,6 +45,13 @@ http:
       service: authentik
 
   middlewares:
+    # Lets a request through only if LocalAI's admin-only user list accepts the same credentials:
+    # 200 for admins, 403 for normal users, 401 without login (returned to the client as is).
+    admin-only:
+      forwardAuth:
+        address: http://localai:8080/api/auth/admin/users
+        authRequestHeaders: ["Authorization", "Cookie", "X-Api-Key"]
+
     deny-all:
       # Nothing originates from 127.0.0.1 inside Traefik's view, so this always answers 403.
       ipAllowList:

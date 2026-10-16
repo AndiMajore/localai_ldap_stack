@@ -11,7 +11,7 @@
 # Every change is followed by an Authentik LDAP sync, so the user can log in right away.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-COMPOSE=(docker compose -f docker-compose.yml -f dev/compose.dev.yml)
+COMPOSE=(docker compose -f docker-compose.yml -f dev/compose.local.yml -f dev/compose.testldap.yml)
 
 env_value() { grep -E "^$1=" .env | cut -d= -f2-; }
 BASE_DN="$(env_value LDAP_BASE_DN)"
@@ -47,7 +47,7 @@ for cls in (UserLDAPSynchronizer, GroupLDAPSynchronizer, MembershipLDAPSynchroni
     for page in sync.get_objects():
         sync.sync(page)
 print("SYNC_OK")
-' 2>/dev/null | grep -q SYNC_OK || { echo "Authentik sync failed (try: docker compose -f docker-compose.yml -f dev/compose.dev.yml logs authentik-worker)" >&2; exit 1; }
+' 2>/dev/null | grep -q SYNC_OK || { echo "Authentik sync failed (try: docker compose -f docker-compose.yml -f dev/compose.local.yml -f dev/compose.testldap.yml logs authentik-worker)" >&2; exit 1; }
   echo "Done."
 }
 

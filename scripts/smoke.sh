@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # End-to-end checks against the running stack (production or dev).
-#   API_KEY=<key created in the LocalAI UI> scripts/smoke.sh
-#   SCHEME=http ... for the plain-HTTP dev mode (dev/compose.dev.yml).
+#   API_KEY=<key of a normal (non-admin) user> scripts/smoke.sh
+#   SCHEME=http ... for the plain-HTTP local mode (dev/compose.local.yml).
 #   DECISION_MODELS="..." to choose which decision models to test.
+#   CHAT_MODEL=<name> to also test a chat completion with that model.
 #   CURL_CA_BUNDLE=/path/ca.crt if Apache's certificate comes from an internal CA.
 # Optional: REVOKED_KEY=<a paused/revoked key> to check it is rejected.
 set -uo pipefail
@@ -23,8 +24,9 @@ check() { # name expected actual
 check "readyz"                    200 "$("${CURL[@]}" "$BASE/readyz")"
 check "embeddings without key"    401 "$("${CURL[@]}" -X POST "$BASE/v1/embeddings" -H 'Content-Type: application/json' -d '{"model":"x","input":"x"}')"
 check "embeddings with bad key"   401 "$("${CURL[@]}" -X POST "$BASE/v1/embeddings" -H 'Authorization: Bearer nope' -H 'Content-Type: application/json' -d '{"model":"x","input":"x"}')"
-check "chat is blocked"           403 "$("${CURL[@]}" -X POST "$BASE/v1/chat/completions" -H "Authorization: Bearer ${API_KEY:-x}" -H 'Content-Type: application/json' -d '{}')"
-check "completions is blocked"    403 "$("${CURL[@]}" -X POST "$BASE/v1/completions" -H "Authorization: Bearer ${API_KEY:-x}" -d '{}')"
+check "chat without key"         401 "$("${CURL[@]}" -X POST "$BASE/v1/chat/completions" -H 'Content-Type: application/json' -d '{}')"
+check "images need a login"      401 "$("${CURL[@]}" -X POST "$BASE/v1/images/generations" -d '{}')"
+check "audio is blocked"         403 "$("${CURL[@]}" -X POST "$BASE/v1/audio/speech" -H "Authorization: Bearer ${API_KEY:-x}" -d '{}')"
 
 if [[ -n "${REVOKED_KEY:-}" ]]; then
   check "revoked key"             401 "$("${CURL[@]}" -X POST "$BASE/v1/embeddings" -H "Authorization: Bearer $REVOKED_KEY" -H 'Content-Type: application/json' -d '{"model":"x","input":"x"}')"
@@ -57,6 +59,13 @@ JSON
   head -c 400 /tmp/smoke-body.$$; echo
 done
 
+if [[ -n "${CHAT_MODEL:-}" ]]; then
+  check "chat $CHAT_MODEL" 200 "$("${CURL[@]}" --max-time 900 -X POST "$BASE/v1/chat/completions" "${AUTH[@]}" \
+    -d "{\"model\":\"$CHAT_MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Say hello in one word.\"}],\"max_tokens\":16}")"
+  head -c 300 /tmp/smoke-body.$$; echo
+fi
+
+check "images are admin-only (user key)" 403 "$("${CURL[@]}" -X POST "$BASE/v1/images/generations" "${AUTH[@]}" -d '{"model":"x","prompt":"x"}')"
 check "user key cannot install models" 403 "$("${CURL[@]}" -X POST "$BASE/models/apply" "${AUTH[@]}" -d '{"id":"localai@laya-llama-cpp"}')"
 
 rm -f /tmp/smoke-body.$$

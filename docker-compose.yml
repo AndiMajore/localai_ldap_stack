@@ -19,14 +19,16 @@ x-authentik-env: &authentik-env
   # Read by the blueprint in authentik/blueprints via !Env.
   DOMAIN: ${DOMAIN}
   LOCALAI_OIDC_CLIENT_SECRET: ${LOCALAI_OIDC_CLIENT_SECRET:?LOCALAI_OIDC_CLIENT_SECRET required}
-  API_USERS_GROUP: ${API_USERS_GROUP:-ai-api-users}
+  # "-" (not ":-"): an empty value is kept and means "no group check".
+  API_USERS_GROUP: ${API_USERS_GROUP-ai-api-users}
   LDAP_URL: ${LDAP_URL:?LDAP_URL required}
   LDAP_START_TLS: ${LDAP_START_TLS:-false}
   LDAP_BIND_DN: ${LDAP_BIND_DN:?LDAP_BIND_DN required}
   LDAP_BIND_PASSWORD: ${LDAP_BIND_PASSWORD:?LDAP_BIND_PASSWORD required}
   LDAP_BASE_DN: ${LDAP_BASE_DN:?LDAP_BASE_DN required}
-  LDAP_USER_DN: ${LDAP_USER_DN:-ou=people}
-  LDAP_GROUP_DN: ${LDAP_GROUP_DN:-ou=groups}
+  # Relative to LDAP_BASE_DN; unset or empty = search the whole base DN.
+  LDAP_USER_DN: ${LDAP_USER_DN-}
+  LDAP_GROUP_DN: ${LDAP_GROUP_DN-}
   LDAP_USER_FILTER: ${LDAP_USER_FILTER:-(objectClass=inetOrgPerson)}
   LDAP_GROUP_FILTER: ${LDAP_GROUP_FILTER:-(objectClass=groupOfNames)}
   LDAP_GROUP_MEMBERSHIP_FIELD: ${LDAP_GROUP_MEMBERSHIP_FIELD:-member}
@@ -90,6 +92,15 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    # Authentik's built-in healthcheck allows only ~3.5 min; the first start on an empty database
+    # (migrations) can take longer, and Compose would then give up on everything depending on it.
+    healthcheck:
+      test: ["CMD", "ak", "healthcheck"]
+      interval: 30s
+      timeout: 30s
+      retries: 3
+      start_period: 10m
+      start_interval: 10s
     networks: [backend]
 
   authentik-worker:
@@ -104,6 +115,15 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    # Authentik's built-in healthcheck allows only ~3.5 min; the first start on an empty database
+    # (migrations) can take longer, and Compose would then give up on everything depending on it.
+    healthcheck:
+      test: ["CMD", "ak", "healthcheck"]
+      interval: 30s
+      timeout: 30s
+      retries: 3
+      start_period: 10m
+      start_interval: 10s
     networks: [backend]
 
   authentik-blueprint:
@@ -111,7 +131,17 @@ services:
     # (DOMAIN, secrets, PUBLIC_SCHEME) take effect; Authentik itself only re-applies on file changes.
     image: ghcr.io/goauthentik/server:${AUTHENTIK_TAG:-2026.8.3}
     restart: "no"
-    command: ["apply_blueprint", "custom/embedder-stack.yaml"]
+    # Retries: on a fresh database Authentik creates its built-in flows and mappings (which the
+    # blueprint references) in the background, shortly after it already reports healthy.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        for i in $$(seq 1 30); do
+          ak apply_blueprint custom/embedder-stack.yaml && exit 0
+          echo "Blueprint not applicable yet (Authentik still initialising), retry $$i/30 in 10s"
+          sleep 10
+        done
+        exit 1
     environment: *authentik-env
     volumes:
       - ./config/authentik/blueprints:/blueprints/custom:ro
@@ -149,7 +179,7 @@ services:
       LOCALAI_OIDC_CLIENT_ID: localai
       LOCALAI_OIDC_CLIENT_SECRET: ${LOCALAI_OIDC_CLIENT_SECRET}
       LOCALAI_DISABLE_LOCAL_AUTH: "true"
-      # Authentik already decides who may log in (LDAP group API_USERS_GROUP).
+      # Authentik already decides who may log in (LDAP user filter / API_USERS_GROUP).
       LOCALAI_REGISTRATION_MODE: open
       LOCALAI_ADMIN_EMAIL: ${LOCALAI_ADMIN_EMAIL}
       # Keys expire unless the user picks another expiry; limits the life of keys
