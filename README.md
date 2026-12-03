@@ -48,13 +48,13 @@ config/                 component configuration, mounted into the containers
   apache/                 example vhosts for the reverse proxy
   authentik/              login setup (LDAP source, OIDC app, access rule), filled from .env
   ca/                     optional extra CA certificates (internal CA)
-  localai/                default model configs and models installed on first start
+  localai/                example model configs (reference only, nothing is preinstalled)
   postgres/  traefik/     database init, routing rules
 scripts/                gen-secrets.sh, smoke.sh
 dev/                    local development only
 ```
 
-Day to day you only touch `.env`, and occasionally the model configs.
+Day to day you only touch `.env`; models are managed in the LocalAI UI.
 
 ## Deployment
 
@@ -76,19 +76,65 @@ scripts/gen-secrets.sh     # fills all empty passwords and keys in .env with ran
 $EDITOR .env               # at least: DOMAIN, LDAP_*, image tags (see below)
 ```
 
-### 2. Start
+### 2. Test privately through an SSH tunnel (recommended)
+
+Before DNS, certificates and the reverse proxy are in place, run the stack in **local mode**: plain HTTP, bound to
+`127.0.0.1` on the server only, so nothing is reachable from outside. You reach it from your workstation through an
+SSH tunnel. In `.env` on the server, set temporarily:
 
 ```bash
-docker compose up -d
-docker compose ps          # all services "healthy", the one-shot helpers "Exited (0)"
+DOMAIN=localtest.me      # resolves to 127.0.0.1 everywhere, so the browser ends up in the tunnel
+LOCAL_HTTP_PORT=8080     # any free port on the server (Apache usually has 80)
+```
+
+On the **server**:
+
+```bash
+docker compose -f docker-compose.yml -f dev/compose.local.yml up -d
+docker compose ps          # all services "healthy", the one-shot helper "Exited (0)"
 ```
 
 The first start takes a while: Authentik initialises its database (~3–5 min) and LocalAI downloads its backends
-(~15 GB) and the default models. `docker compose logs -f localai` shows the progress.
+(~15 GB). `docker compose logs -f localai` shows the progress.
 
-### 3. Reverse proxy
+On your **workstation**, open the tunnel. The local side must be port **80**, because the stack's URLs
+(`http://ai.localtest.me`) have no port and the login redirects must match. Port 80 needs root, so either use `sudo`
+(then give your key explicitly, since root has its own SSH config):
 
-Point both hostnames at `http://127.0.0.1:8081` (or `TRAEFIK_HTTP_PORT`). For Apache, start from
+```bash
+sudo ssh -N -L 80:127.0.0.1:8080 -i ~/.ssh/id_ed25519 user@server
+```
+
+or allow unprivileged users to bind port 80 once (until reboot) and use plain `ssh`:
+
+```bash
+sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80
+ssh -N -L 80:127.0.0.1:8080 user@server
+```
+
+Then, on the workstation:
+
+1. Open <http://ai.localtest.me> → *Sign in with SSO* → log in with a directory account. The first login becomes
+   admin (see [step 4](#4-first-login-and-admin)). If login loops or the browser forces https, use a private window.
+2. As admin, install the models you need (*Models*, see [Models](#models)).
+3. As a normal user, create an API key and run the smoke test from the repository on your workstation:
+   ```bash
+   DOMAIN=localtest.me SCHEME=http API_KEY=<key> EMBED_MODEL=<name> DECISION_MODELS="<name>" scripts/smoke.sh
+   ```
+4. Check the Authentik admin UI at <http://auth.localtest.me/if/admin/> (user `akadmin`): the LDAP source shows the
+   connection status and the synced users.
+
+Users, API keys and installed models are kept when you go live in step 3.
+
+### 3. Go live behind the reverse proxy
+
+Set the real `DOMAIN` in `.env` (`LOCAL_HTTP_PORT` is then unused) and restart **without** the local-mode file:
+
+```bash
+docker compose up -d
+```
+
+Then point both hostnames at `http://127.0.0.1:8081` (or `TRAEFIK_HTTP_PORT`). For Apache, start from
 [`config/apache/embedder-stack.conf.example`](config/apache/embedder-stack.conf.example):
 
 ```bash
@@ -97,6 +143,9 @@ sudo cp config/apache/embedder-stack.conf.example /etc/apache2/sites-available/e
 sudo $EDITOR /etc/apache2/sites-available/embedder-stack.conf    # domain names, certificate paths, port
 sudo a2ensite embedder-stack && sudo apachectl configtest && sudo systemctl reload apache2
 ```
+
+To test before opening it to everyone, restrict the vhosts first (e.g. `Require ip <your network>` in a
+`<Location />` block), run `API_KEY=<key> scripts/smoke.sh` against the real domain, then lift the restriction.
 
 #### Reverse proxy requirements
 
@@ -118,10 +167,10 @@ To make this independent of who comes first, set `LOCALAI_ADMIN_EMAIL` to that p
 More admins: as admin, *Users* page in LocalAI → change role. Members of an LDAP group do **not** become admin
 automatically.
 
-Then verify with a normal user's API key:
+Then verify with a normal user's API key (name the models you installed to test them too):
 
 ```bash
-API_KEY=<key> scripts/smoke.sh
+API_KEY=<key> EMBED_MODEL=<name> DECISION_MODELS="<name>" scripts/smoke.sh
 ```
 
 ## Configuration (`.env`)
@@ -220,25 +269,25 @@ curl https://ai.example.org/v1/systemone -H "Authorization: Bearer $KEY" -H 'Con
 
 ## Models
 
-Installed on first start: embedder `bge-m3`, reranker `bge-reranker-v2-m3` (`config/localai/models/`) and the
-decision models in `config/localai/preload/server.yaml` (Laya, Kev-4B, lev). Admins add more in the LocalAI UI
-(*Models*: gallery or Hugging Face import) or as YAML files in `config/localai/models/`.
+**No models are preinstalled.** Admins install them in the LocalAI UI (*Models*: from the gallery, or imported from
+Hugging Face); only the backends (inference engines) are installed on start (`LOCALAI_BACKENDS`). Example configs to
+paste or adapt are in [`config/localai/model-examples/`](config/localai/model-examples/).
 
 - **Embedders / rerankers:** any Hugging Face sentence-transformers model (`backend: transformers`,
-  `type: SentenceTransformer`) or cross-encoder (`backend: rerankers`); GGUF via `backend: llama-cpp`.
-- **Decision models** only run if their architecture is supported: `llama-cpp` (Laya, Kev, lev, Nimble) on any GPU,
-  `vllm-cpp` (Tev1, GLiNER2.5-Decide, …) on Blackwell GPUs or, slowly, on the CPU (`cpu-vllm-cpp-development`).
-  Tev1 needs `backend: vllm-cpp`, `known_usecases: [decisions]`, `engine_args.hf_overrides.architectures: [Tev1Model]`
-  and `context_size: 2048`.
+  `type: SentenceTransformer`) or cross-encoder (`backend: rerankers`); GGUF via `backend: llama-cpp`. Good starting
+  points: `bge-m3` and `bge-reranker-v2-m3` (the examples).
+- **Decision models** only run if their architecture is supported: `llama-cpp` (gallery: `laya-llama-cpp`,
+  `kev-4b-llama-cpp`, `lev-llama-cpp`, `nimble-9b-v3-llama-cpp`) on any GPU, `vllm-cpp` (Tev1, GLiNER2.5-Decide, …)
+  on Blackwell GPUs or, slowly, on the CPU (`cpu-vllm-cpp-development` in `LOCALAI_BACKENDS`). Tev1 needs
+  `backend: vllm-cpp`, `known_usecases: [decisions]`, `engine_args.hf_overrides.architectures: [Tev1Model]` and
+  `context_size: 2048`.
 - **Check imported configs:** the UI's Hugging Face import often guesses `backend: vllm` and `known_usecases: [chat]`
   for non-chat models.
-- Files in `config/localai/models/` are only **defaults**, copied into the models volume if missing. After that, edit
-  models in the UI.
 
 **GPU memory.** Models load on their first request and unload after `LOCALAI_WATCHDOG_IDLE_TIMEOUT`. At most
-`LOCALAI_MAX_ACTIVE_BACKENDS` stay loaded; the limit counts models, not memory. The defaults need ~10 GB with
-everything loaded (bge-m3 and the reranker ~2.3 GB each, Kev-4B ~3 GB, Laya ~0.5 GB), so `4` suits a 16–24 GB GPU.
-Too high a value shows up as `cudaMalloc failed: out of memory`.
+`LOCALAI_MAX_ACTIVE_BACKENDS` stay loaded; the limit counts models, not memory, so size it to the models you install.
+For example bge-m3 and bge-reranker-v2-m3 need ~2.3 GB each, Kev-4B ~3 GB, Laya ~0.5 GB: four such models fit in
+~10 GB, so `4` suits a 16–24 GB GPU. Too high a value shows up as `cudaMalloc failed: out of memory`.
 
 ## Operations
 
@@ -265,3 +314,5 @@ Too high a value shows up as `cudaMalloc failed: out of memory`.
 | Model fails: `cudaMalloc failed: out of memory` | Lower `LOCALAI_MAX_ACTIVE_BACKENDS`. |
 | `load is in cooldown after a recent failure` | LocalAI waits after failed loads. Fix the config, then wait or `docker compose restart localai`. |
 | Services stay "starting" on the first start | Normal for a few minutes (database setup, backend downloads). |
+| SSH tunnel test: login loops back or the browser forces https | Earlier https visits left cookies/HSTS for `localtest.me`: use a private window. |
+| SSH tunnel test: `ssh: bind ... Permission denied` on port 80 | Port 80 needs root: use `sudo ssh …` or `sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80`. |

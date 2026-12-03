@@ -1,0 +1,11 @@
+# Example config (not loaded automatically): an embedding model. Any Hugging Face
+# sentence-transformers repo works the same way. To use it, paste it into the LocalAI UI
+# (Models → add/import as YAML) and change name + parameters.model as needed.
+name: bge-m3
+backend: transformers
+type: SentenceTransformer
+embeddings: true
+known_usecases:
+  - embeddings
+parameters:
+  model: BAAI/bge-m3

@@ -1,20 +1,22 @@
 #!/usr/bin/env bash
 # End-to-end checks against the running stack (production or dev).
 #   API_KEY=<key of a normal (non-admin) user> scripts/smoke.sh
-#   SCHEME=http ... for the plain-HTTP local mode (dev/compose.local.yml).
-#   DECISION_MODELS="..." to choose which decision models to test.
-#   CHAT_MODEL=<name> to also test a chat completion with that model.
+#   SCHEME=http ... for the plain-HTTP local mode (dev/compose.local.yml, also through an SSH tunnel).
+#   DOMAIN=... overrides the DOMAIN from .env (e.g. DOMAIN=localtest.me when testing a server).
+# No models are preinstalled, so model calls are only tested for the models you name (installed
+# beforehand by an admin):
+#   EMBED_MODEL=<name>  RERANK_MODEL=<name>  DECISION_MODELS="<name> <name>"  CHAT_MODEL=<name>
 #   CURL_CA_BUNDLE=/path/ca.crt if Apache's certificate comes from an internal CA.
 # Optional: REVOKED_KEY=<a paused/revoked key> to check it is rejected.
 set -uo pipefail
 cd "$(dirname "$0")/.."
-DOMAIN="${DOMAIN:-$(grep -E '^DOMAIN=' .env | cut -d= -f2)}"
+DOMAIN="${DOMAIN:-$(grep -E '^DOMAIN=' .env 2>/dev/null | cut -d= -f2)}"
 SCHEME="${SCHEME:-https}"
 BASE="${SCHEME}://ai.${DOMAIN}"
 CURL=(curl -sS -o /tmp/smoke-body.$$ -w '%{http_code}')
-EMBED_MODEL="${EMBED_MODEL:-bge-m3}"
-RERANK_MODEL="${RERANK_MODEL:-bge-reranker-v2-m3}"
-DECISION_MODELS="${DECISION_MODELS:-laya-llama-cpp kev-4b-llama-cpp}"
+EMBED_MODEL="${EMBED_MODEL:-}"
+RERANK_MODEL="${RERANK_MODEL:-}"
+DECISION_MODELS="${DECISION_MODELS:-}"
 fail=0
 
 check() { # name expected actual
@@ -38,13 +40,20 @@ if [[ -z "${API_KEY:-}" ]]; then
 fi
 AUTH=(-H "Authorization: Bearer $API_KEY" -H 'Content-Type: application/json')
 
-check "embeddings"  200 "$("${CURL[@]}" --max-time 900 -X POST "$BASE/v1/embeddings" "${AUTH[@]}" \
-  -d "{\"model\":\"$EMBED_MODEL\",\"input\":[\"hello world\",\"hallo welt\"]}")"
-python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print("     dims:", len(d["data"][0]["embedding"]), "vectors:", len(d["data"]))' /tmp/smoke-body.$$ 2>/dev/null
+check "list models"  200 "$("${CURL[@]}" "$BASE/v1/models" "${AUTH[@]}")"
+python3 -I -c 'import json,sys; print("     installed:", ", ".join(m["id"] for m in json.load(open(sys.argv[1]))["data"]) or "(none)")' /tmp/smoke-body.$$ 2>/dev/null
 
-check "rerank"      200 "$("${CURL[@]}" --max-time 900 -X POST "$BASE/v1/rerank" "${AUTH[@]}" \
-  -d "{\"model\":\"$RERANK_MODEL\",\"query\":\"refund for a broken order\",\"documents\":[\"Shipping times to Europe\",\"How to request a refund for damaged goods\",\"Changing your password\"],\"top_n\":2}")"
-head -c 300 /tmp/smoke-body.$$; echo
+if [[ -n "$EMBED_MODEL" ]]; then
+  check "embeddings $EMBED_MODEL" 200 "$("${CURL[@]}" --max-time 900 -X POST "$BASE/v1/embeddings" "${AUTH[@]}" \
+    -d "{\"model\":\"$EMBED_MODEL\",\"input\":[\"hello world\",\"hallo welt\"]}")"
+  python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print("     dims:", len(d["data"][0]["embedding"]), "vectors:", len(d["data"]))' /tmp/smoke-body.$$ 2>/dev/null
+fi
+
+if [[ -n "$RERANK_MODEL" ]]; then
+  check "rerank $RERANK_MODEL" 200 "$("${CURL[@]}" --max-time 900 -X POST "$BASE/v1/rerank" "${AUTH[@]}" \
+    -d "{\"model\":\"$RERANK_MODEL\",\"query\":\"refund for a broken order\",\"documents\":[\"Shipping times to Europe\",\"How to request a refund for damaged goods\",\"Changing your password\"],\"top_n\":2}")"
+  head -c 300 /tmp/smoke-body.$$; echo
+fi
 
 for m in $DECISION_MODELS; do
   check "decisions $m" 200 "$("${CURL[@]}" --max-time 900 -X POST "$BASE/v1/systemone" "${AUTH[@]}" -d @- <<JSON
@@ -67,6 +76,7 @@ fi
 
 check "images are admin-only (user key)" 403 "$("${CURL[@]}" -X POST "$BASE/v1/images/generations" "${AUTH[@]}" -d '{"model":"x","prompt":"x"}')"
 check "user key cannot install models" 403 "$("${CURL[@]}" -X POST "$BASE/models/apply" "${AUTH[@]}" -d '{"id":"localai@laya-llama-cpp"}')"
+[[ -z "$EMBED_MODEL$RERANK_MODEL$DECISION_MODELS${CHAT_MODEL:-}" ]] && echo "note: no model names given, model calls were not tested (EMBED_MODEL, RERANK_MODEL, DECISION_MODELS, CHAT_MODEL)."
 
 rm -f /tmp/smoke-body.$$
 exit $fail

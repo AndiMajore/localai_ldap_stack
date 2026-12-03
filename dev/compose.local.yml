@@ -1,19 +1,27 @@
-# Run the stack on a workstation without Apache. Adds on top of the production docker-compose.yml:
-#   - Traefik serves plain HTTP directly on port 80 (no Apache, no certificates):
-#     http://ai.${DOMAIN}, http://auth.${DOMAIN}  (DOMAIN=localtest.me resolves to 127.0.0.1)
-#   - laptop sizing (small model set, at most 2 models loaded, 10 min idle unload)
+# Run the stack without a reverse proxy: plain HTTP, reachable only from the machine itself on
+# 127.0.0.1:${LOCAL_HTTP_PORT:-80}. Use it
+#   - on a workstation:  http://ai.localtest.me, http://auth.localtest.me  (localtest.me = 127.0.0.1)
+#   - on the server before going public, through an SSH tunnel (see dev/README.md)
 #
-# Works with any LDAP configured in .env, e.g. your real directory:
 #   docker compose -f docker-compose.yml -f dev/compose.local.yml up -d
-# With the test directory (alice, bob, carol) add dev/compose.testldap.yml, see dev/README.md.
-# Never use this outside a local machine: passwords and API keys travel unencrypted.
+#
+# Works with any LDAP configured in .env, e.g. your real directory. With the test directory
+# (alice, bob, carol) add dev/compose.testldap.yml. Passwords and API keys travel unencrypted, which
+# is why the port is bound to 127.0.0.1 only.
 
 services:
   traefik:
     environment:
       PUBLIC_SCHEME: http
     ports: !override
-      - "80:80"
+      - "127.0.0.1:${LOCAL_HTTP_PORT:-80}:80"
+    # LocalAI reaches Authentik inside the Docker network under its public name (no proxy, no
+    # host port involved), so the host port above can be anything.
+    networks:
+      backend:
+        aliases:
+          - ai.${DOMAIN}
+          - auth.${DOMAIN}
 
   authentik-server:
     environment:
@@ -31,8 +39,5 @@ services:
     environment:
       LOCALAI_BASE_URL: http://ai.${DOMAIN}
       LOCALAI_OIDC_ISSUER: http://auth.${DOMAIN}/application/o/localai/
-      LOCALAI_PRELOAD_MODELS_CONFIG: /preload-dev/laptop.yaml
-      LOCALAI_MAX_ACTIVE_BACKENDS: 2
-      LOCALAI_WATCHDOG_IDLE_TIMEOUT: 10m
-    volumes:
-      - ./dev/localai/preload:/preload-dev:ro
+    # Resolve auth.<domain> via the Traefik network alias instead of the host (production setting).
+    extra_hosts: !reset []

@@ -150,19 +150,6 @@ services:
         condition: service_healthy
     networks: [backend]
 
-  localai-seed-models:
-    # One-shot: copies the default model configs from config/localai/models/ into the models volume,
-    # but only those not present yet (or empty). LocalAI rewrites configs in place (UI edits, artifact
-    # pinning), so they must be normal files in the volume, not bind mounts.
-    # To reset one to the repo version: delete it in the LocalAI UI (or the volume) and `up` again.
-    image: docker.io/library/alpine:3
-    restart: "no"
-    command: ["sh", "-c", "for f in /seed/*.yaml; do t=/models/$$(basename $$f); [ -s $$t ] && echo \"keep $$t\" || { cp $$f $$t && echo \"seeded $$t\"; }; done"]
-    volumes:
-      - ./config/localai/models:/seed:ro
-      - localai-models:/models
-    networks: [backend]
-
   localai:
     image: localai/localai:${LOCALAI_TAG:-master-gpu-nvidia-cuda-12}
     restart: unless-stopped
@@ -189,9 +176,9 @@ services:
       LOCALAI_WATCHDOG_IDLE: "true"
       LOCALAI_WATCHDOG_IDLE_TIMEOUT: ${LOCALAI_WATCHDOG_IDLE_TIMEOUT:-20m}
       LOCALAI_MAX_ACTIVE_BACKENDS: ${LOCALAI_MAX_ACTIVE_BACKENDS:-4}
-      # Gallery models installed on start (decision models), see config/localai/preload/server.yaml.
-      LOCALAI_PRELOAD_MODELS_CONFIG: /preload/server.yaml
-      # Concrete backend variants installed on boot (must match LOCALAI_TAG's GPU flavour).
+      # No models are installed on start; admins install them in the LocalAI UI.
+      # Only these backends (inference engines, not models) are installed on boot; the variants
+      # must match LOCALAI_TAG's GPU flavour.
       LOCALAI_EXTERNAL_BACKENDS: ${LOCALAI_BACKENDS:-cuda12-transformers,cuda12-rerankers,cuda12-llama-cpp-development}
       # Extra CA certificates in config/ca/ (e.g. an internal CA that signed Apache's
       # certificate) are trusted in addition to the system bundle.
@@ -201,7 +188,6 @@ services:
       - localai-backends:/backends
       - localai-data:/data
       - hf-cache:/root/.cache/huggingface
-      - ./config/localai/preload:/preload:ro
       - ./config/ca:/stack-ca:ro
     deploy:
       resources:
@@ -231,8 +217,6 @@ services:
       authentik-server:
         condition: service_healthy
       authentik-blueprint:
-        condition: service_completed_successfully
-      localai-seed-models:
         condition: service_completed_successfully
     networks: [backend]
 

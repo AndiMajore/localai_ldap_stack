@@ -5,12 +5,15 @@ Two override files go on top of the production `docker-compose.yml`:
 
 | File | Adds |
 |---|---|
-| `dev/compose.local.yml` | **No Apache**: Traefik serves plain HTTP directly on port 80 (`http://ai.localtest.me`, `http://auth.localtest.me`), no certificates. **Laptop sizing**: small decision-model set (`dev/localai/preload/laptop.yaml`), at most 2 models loaded, 10 min idle unload. |
+| `dev/compose.local.yml` | **No reverse proxy**: Traefik serves plain HTTP on `127.0.0.1:${LOCAL_HTTP_PORT}` only (`http://ai.localtest.me`, `http://auth.localtest.me`), no certificates. Also used on the server for the [SSH tunnel test](../README.md#2-test-privately-through-an-ssh-tunnel-recommended). |
 | `dev/compose.testldap.yml` | **A test LDAP directory** (`openldap`) with the users `alice`, `bob` and `carol`, plus `ldap-seed`, which sets their passwords on start. |
+
+Laptop sizing (at most 2 models loaded, 10 min idle unload) is set in `dev/.env.example`. No models are preinstalled;
+install them as admin in the LocalAI UI.
 
 ## Start with your real LDAP / AD
 
-Use the production `.env` (with your directory's `LDAP_*` settings) and `DOMAIN=localtest.me`:
+Use the production `.env` (with your directory's `LDAP_*` settings), `DOMAIN=localtest.me` and `LOCAL_HTTP_PORT=80`:
 
 ```bash
 docker compose -f docker-compose.yml -f dev/compose.local.yml up -d
