@@ -182,6 +182,8 @@ services:
       # Only these backends (inference engines, not models) are installed on boot; the variants
       # must match LOCALAI_TAG's GPU flavour.
       LOCALAI_EXTERNAL_BACKENDS: ${LOCALAI_BACKENDS:-cuda12-transformers,cuda12-rerankers,cuda12-llama-cpp-development}
+      # Optional Hugging Face read token, for gated models (e.g. FLUX.1). Empty = anonymous downloads.
+      HF_TOKEN: ${HF_TOKEN:-}
       # Extra CA certificates in config/ca/ (e.g. an internal CA that signed Apache's
       # certificate) are trusted in addition to the system bundle.
       SSL_CERT_DIR: /etc/ssl/certs:/stack-ca

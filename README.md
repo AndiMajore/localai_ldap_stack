@@ -239,6 +239,7 @@ CA, import it there under *System → Certificates* and select it on the LDAP so
 | Variable | Default | Meaning |
 |---|---|---|
 | `LOCALAI_ADMIN_EMAIL` | empty | This user becomes admin on login. Empty: only the first login becomes admin. |
+| `HF_TOKEN` | empty | Hugging Face read token for **gated** models (e.g. FLUX.1): accept the model's terms on huggingface.co with the account the token belongs to. |
 | `LOCALAI_DEFAULT_API_KEY_EXPIRY` | `180d` | Lifetime of new API keys (empty = never). Limits how long keys of people who left keep working. |
 | `LOCALAI_WATCHDOG_IDLE_TIMEOUT` | `20m` | Unload a model after this idle time. |
 | `LOCALAI_MAX_ACTIVE_BACKENDS` | `4` | Max. models in GPU memory at once (least recently used is evicted). Size to your GPU, see [Models](#models). |
@@ -333,6 +334,7 @@ For example bge-m3 and bge-reranker-v2-m3 need ~2.3 GB each, Kev-4B ~3 GB, Laya 
 | Model fails: `check_tensor_dims` / `wrong number of tensors` | Release `llama-cpp` backend instead of `-development`. Fix `LOCALAI_BACKENDS`, remove the old one (`docker compose exec localai rm -rf /backends/cuda12-llama-cpp`), restart. |
 | Model fails: `no kernel image is available` | `vllm-cpp` CUDA build on a non-Blackwell GPU; use `cpu-vllm-cpp-development`. |
 | Model fails: `cudaMalloc failed: out of memory` | Lower `LOCALAI_MAX_ACTIVE_BACKENDS`. |
+| Model download fails with `401` / "Cannot access gated repo" | Gated model: accept its terms on huggingface.co and set `HF_TOKEN` in `.env` (then `docker compose up -d`). |
 | `load is in cooldown after a recent failure` | LocalAI waits after failed loads. Fix the config, then wait or `docker compose restart localai`. |
 | Services stay "starting" on the first start | Normal for a few minutes (database setup, backend downloads). |
 | SSH tunnel test: login loops back or the browser forces https | Earlier https visits left cookies/HSTS for `localtest.me`: use a private window. |
