@@ -16,9 +16,9 @@ entryPoints:
         - "192.168.0.0/16"
     transport:
       respondingTimeouts:
-        # Cold model loads can take a while on the first request.
-        readTimeout: 10m
-        writeTimeout: 10m
+        # Cold model loads and video generation can take a long time.
+        readTimeout: 60m
+        writeTimeout: 60m
 
 providers:
   file:

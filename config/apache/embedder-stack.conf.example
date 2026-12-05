@@ -15,8 +15,8 @@
     ProxyPreserveHost On
     # Tell the stack the client used https (Traefik trusts this header from the host).
     RequestHeader set X-Forwarded-Proto "https"
-    # The first request to a model includes loading it, which can take minutes.
-    ProxyTimeout 600
+    # The first request to a model includes loading it, and video generation can take long.
+    ProxyTimeout 3600
     # Embedding batches and decision requests can be large.
     LimitRequestBody 16777216
 
@@ -34,7 +34,7 @@
 
     ProxyPreserveHost On
     RequestHeader set X-Forwarded-Proto "https"
-    ProxyTimeout 600
+    ProxyTimeout 3600
 
     # upgrade=websocket: the Authentik login and admin UI use WebSockets.
     ProxyPass        / http://127.0.0.1:8081/ upgrade=websocket

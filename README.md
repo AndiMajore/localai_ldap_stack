@@ -10,8 +10,12 @@ Compose stack behind your existing reverse proxy.
 | `POST /v1/rerank` | reranking (cross-encoders) | users with an API key |
 | `POST /v1/systemone` | decision models: `state` + typed `choice` / `score` / `noul` questions → calibrated answers | users with an API key |
 | `POST /v1/chat/completions`, `/v1/completions`, `/v1/responses`, `/v1/messages` | chat with installed chat models | users with an API key |
-| `POST /v1/images/…` | image generation | **admins only** |
-| audio, video, realtime, MCP/agents, … | | **blocked** |
+| `POST /v1/images/…` | image generation | **admins only** ¹ |
+| video, 3D, sound, text-to-speech, transcription, realtime, agents, … | | **blocked** ¹ |
+
+¹ Default. `RESTRICTED_ENDPOINTS` in `.env` switches these to admins only (`admin`) or to every logged-in user
+(`open`, e.g. for testing); see [Access to further endpoints](#access-to-further-endpoints). Everything requires a
+login or API key in every setting.
 
 For local development (test directory, no reverse proxy) see [`dev/README.md`](dev/README.md).
 
@@ -154,7 +158,7 @@ To test before opening it to everyone, restrict the vhosts first (e.g. `Require 
 | Forward both hostnames, keep the `Host` header | `ProxyPreserveHost On` | Traefik routes by hostname; Authentik/LocalAI build their URLs from it. |
 | Tell the stack the public scheme is https | `RequestHeader set X-Forwarded-Proto "https"` | Otherwise the login redirects to `http://` URLs and fails. |
 | Pass WebSockets | `ProxyPass … upgrade=websocket` | The Authentik login UI and LocalAI's live logs use them. |
-| Long timeouts | `ProxyTimeout 600` | The first request to a model includes loading it. |
+| Long timeouts | `ProxyTimeout 3600` | The first request to a model includes loading it; video generation can take long. |
 | Reachable from containers | Apache listens on `*:443` | LocalAI itself calls `https://auth.<domain>` (through the proxy) to verify logins. A host firewall must allow Docker containers to reach port 443 on the host. |
 
 If the proxy's certificate comes from an internal CA, put the CA certificate (PEM) into `config/ca/` so LocalAI
@@ -240,6 +244,23 @@ CA, import it there under *System → Certificates* and select it on the LDAP so
 | `LOCALAI_MAX_ACTIVE_BACKENDS` | `4` | Max. models in GPU memory at once (least recently used is evicted). Size to your GPU, see [Models](#models). |
 | `API_RATE_AVERAGE` / `API_RATE_BURST` | `20` / `60` | Requests per second per API key, and burst. |
 
+### Access to further endpoints
+
+Text (chat/completions), embeddings, rerank and decisions are always available to every user with an API key.
+Everything else LocalAI can serve (image/video/3D/sound generation, text-to-speech, transcription, realtime, agents,
+fine-tuning, …) is controlled by `RESTRICTED_ENDPOINTS`:
+
+| `RESTRICTED_ENDPOINTS` | Images | Video, 3D, sound, speech, agents, … |
+|---|---|---|
+| `blocked` (default) | admins only | `403` for everyone |
+| `admin` | admins only | admins only |
+| `open` | every logged-in user | every logged-in user |
+
+Change it in `.env` and run `docker compose up -d` (Traefik is recreated with the new setting). "Admins only" works by
+Traefik asking LocalAI, before each request, whether the request's login belongs to an admin. Unlocking an endpoint
+only makes it reachable: the feature also needs a backend and model, installed by an admin (e.g. the `diffusers`
+backend plus a gallery model tagged *image-generation* or *video-generation*; `whisper` for transcription).
+
 ## Using the API
 
 Users create keys in the LocalAI UI (*API keys*). Keys work with any OpenAI client:
@@ -308,7 +329,7 @@ For example bge-m3 and bge-reranker-v2-m3 need ~2.3 GB each, Kev-4B ~3 GB, Laya 
 | User exists in LDAP but can't log in | Not matched by `LDAP_USER_FILTER`, not in `API_USERS_GROUP`, or no sync yet. The LDAP source in Authentik shows the last sync. |
 | Login ends on an `http://` URL / issuer error | Reverse proxy misses `X-Forwarded-Proto https` or `ProxyPreserveHost On`. |
 | Login doesn't start, LocalAI logs OIDC errors | LocalAI can't reach `https://auth.<domain>` through the proxy (firewall, Apache not on `*:443`, internal CA → `config/ca/`). Test: `docker compose exec localai curl -sS https://auth.<domain>/application/o/localai/.well-known/openid-configuration`. |
-| `HTTP 403` in the UI | The endpoint is blocked (audio, video, …) or admin-only (images). |
+| `HTTP 403` in the UI | The endpoint is blocked or admin-only; see `RESTRICTED_ENDPOINTS`. |
 | Model fails: `check_tensor_dims` / `wrong number of tensors` | Release `llama-cpp` backend instead of `-development`. Fix `LOCALAI_BACKENDS`, remove the old one (`docker compose exec localai rm -rf /backends/cuda12-llama-cpp`), restart. |
 | Model fails: `no kernel image is available` | `vllm-cpp` CUDA build on a non-Blackwell GPU; use `cpu-vllm-cpp-development`. |
 | Model fails: `cudaMalloc failed: out of memory` | Lower `LOCALAI_MAX_ACTIVE_BACKENDS`. |

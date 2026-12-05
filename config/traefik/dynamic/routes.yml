@@ -2,10 +2,30 @@
 {{ $domain := env "DOMAIN" }}
 {{/* PUBLIC_SCHEME is the scheme clients see: https behind Apache, http in dev. */}}
 {{ $publicHttps := ne (env "PUBLIC_SCHEME") "http" }}
+{{/* RESTRICTED_ENDPOINTS: what happens to everything beyond text, embeddings, rerank and decisions
+     (image/video/3D/sound generation, speech, realtime, agents, fine-tuning, ...).
+       blocked (default, also for unknown values): images admins only, everything else answers 403
+       admin:  all of it for admins only
+       open:   all of it for every logged-in user (testing)
+     A login is required in every mode; LocalAI enforces it. */}}
+{{ $mode := env "RESTRICTED_ENDPOINTS" | default "blocked" }}
 http:
   routers:
-    # 1) Endpoints outside the scope of this stack (image/audio/video generation, realtime,
-    #    agents, fine-tuning, ...) are never exposed, even though LocalAI would serve them.
+{{- if eq $mode "open" }}
+    # RESTRICTED_ENDPOINTS=open: no extra rules; these endpoints go through ai-ui below.
+{{- else if eq $mode "admin" }}
+    # RESTRICTED_ENDPOINTS=admin: all of these endpoints, images included, for admins only.
+    # The admin-only middleware asks LocalAI whether the request's login (API key or browser
+    # session) belongs to an admin.
+    ai-restricted-admin:
+      rule: "Host(`ai.{{ $domain }}`) && ((PathRegexp(`^/(v1/)?(engines|audio|tts|text-to-speech|vad|detection|face|voice|video|3d|sound-generation|realtime|mcp|tokenize|detokenize|moderations|stores)(/|$)`) || PathPrefix(`/api/fine-tuning`) || PathPrefix(`/api/quantization`) || PathPrefix(`/api/pii`) || PathPrefix(`/api/voice-profiles`) || PathPrefix(`/api/agents`)) || PathRegexp(`^/(v1/)?images/`))"
+      priority: 1100
+      entryPoints: [web]
+      middlewares: [admin-only, secure-headers]
+      service: localai
+{{- else }}
+    # RESTRICTED_ENDPOINTS=blocked (default): these endpoints are never exposed, even though
+    # LocalAI would serve them ...
     ai-blocked:
       rule: "Host(`ai.{{ $domain }}`) && (PathRegexp(`^/(v1/)?(engines|audio|tts|text-to-speech|vad|detection|face|voice|video|3d|sound-generation|realtime|mcp|tokenize|detokenize|moderations|stores)(/|$)`) || PathPrefix(`/api/fine-tuning`) || PathPrefix(`/api/quantization`) || PathPrefix(`/api/pii`) || PathPrefix(`/api/voice-profiles`) || PathPrefix(`/api/agents`))"
       priority: 1000
@@ -13,14 +33,14 @@ http:
       middlewares: [deny-all]
       service: localai
 
-    # 1b) Image generation: admins only. The admin-only middleware asks LocalAI whether the
-    #     request's login (API key or browser session) belongs to an admin.
+    # ... except image generation, which admins may use.
     ai-images-admin:
       rule: "Host(`ai.{{ $domain }}`) && PathRegexp(`^/(v1/)?images/`)"
       priority: 1100
       entryPoints: [web]
       middlewares: [admin-only, api-ratelimit, api-bodylimit, secure-headers]
       service: localai
+{{- end }}
 
     # 2) The inference API: embeddings, rerank, decisions, chat/completions. Rate-limited per API key.
     ai-api:

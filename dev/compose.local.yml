@@ -1,5 +1,5 @@
 # Run the stack without a reverse proxy: plain HTTP, reachable only from the machine itself on
-# 127.0.0.1:${LOCAL_HTTP_PORT:-80}. Use it
+# 127.0.0.1:${LOCAL_HTTP_PORT:-8080}. Use it
 #   - on a workstation:  http://ai.localtest.me, http://auth.localtest.me  (localtest.me = 127.0.0.1)
 #   - on the server before going public, through an SSH tunnel (see dev/README.md)
 #
@@ -14,7 +14,7 @@ services:
     environment:
       PUBLIC_SCHEME: http
     ports: !override
-      - "127.0.0.1:${LOCAL_HTTP_PORT:-80}:80"
+      - "127.0.0.1:${LOCAL_HTTP_PORT:-8080}:80"
     # LocalAI reaches Authentik inside the Docker network under its public name (no proxy, no
     # host port involved), so the host port above can be anything.
     networks:

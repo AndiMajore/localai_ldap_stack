@@ -3,6 +3,7 @@
 #   API_KEY=<key of a normal (non-admin) user> scripts/smoke.sh
 #   SCHEME=http ... for the plain-HTTP local mode (dev/compose.local.yml, also through an SSH tunnel).
 #   DOMAIN=... overrides the DOMAIN from .env (e.g. DOMAIN=localtest.me when testing a server).
+#   RESTRICTED_ENDPOINTS=blocked|admin|open: the stack's setting (default: from .env, else blocked).
 # No models are preinstalled, so model calls are only tested for the models you name (installed
 # beforehand by an admin):
 #   EMBED_MODEL=<name>  RERANK_MODEL=<name>  DECISION_MODELS="<name> <name>"  CHAT_MODEL=<name>
@@ -12,6 +13,8 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 DOMAIN="${DOMAIN:-$(grep -E '^DOMAIN=' .env 2>/dev/null | cut -d= -f2)}"
 SCHEME="${SCHEME:-https}"
+RESTRICTED_ENDPOINTS="${RESTRICTED_ENDPOINTS:-$(grep -E '^RESTRICTED_ENDPOINTS=' .env 2>/dev/null | cut -d= -f2)}"
+RESTRICTED_ENDPOINTS="${RESTRICTED_ENDPOINTS:-blocked}"
 BASE="${SCHEME}://ai.${DOMAIN}"
 CURL=(curl -sS -o /tmp/smoke-body.$$ -w '%{http_code}')
 EMBED_MODEL="${EMBED_MODEL:-}"
@@ -28,7 +31,9 @@ check "embeddings without key"    401 "$("${CURL[@]}" -X POST "$BASE/v1/embeddin
 check "embeddings with bad key"   401 "$("${CURL[@]}" -X POST "$BASE/v1/embeddings" -H 'Authorization: Bearer nope' -H 'Content-Type: application/json' -d '{"model":"x","input":"x"}')"
 check "chat without key"         401 "$("${CURL[@]}" -X POST "$BASE/v1/chat/completions" -H 'Content-Type: application/json' -d '{}')"
 check "images need a login"      401 "$("${CURL[@]}" -X POST "$BASE/v1/images/generations" -d '{}')"
-check "audio is blocked"         403 "$("${CURL[@]}" -X POST "$BASE/v1/audio/speech" -H "Authorization: Bearer ${API_KEY:-x}" -d '{}')"
+if [[ "$RESTRICTED_ENDPOINTS" == blocked ]]; then
+  check "audio is blocked"         403 "$("${CURL[@]}" -X POST "$BASE/v1/audio/speech" -H "Authorization: Bearer ${API_KEY:-x}" -d '{}')"
+fi
 
 if [[ -n "${REVOKED_KEY:-}" ]]; then
   check "revoked key"             401 "$("${CURL[@]}" -X POST "$BASE/v1/embeddings" -H "Authorization: Bearer $REVOKED_KEY" -H 'Content-Type: application/json' -d '{"model":"x","input":"x"}')"
@@ -74,7 +79,12 @@ if [[ -n "${CHAT_MODEL:-}" ]]; then
   head -c 300 /tmp/smoke-body.$$; echo
 fi
 
-check "images are admin-only (user key)" 403 "$("${CURL[@]}" -X POST "$BASE/v1/images/generations" "${AUTH[@]}" -d '{"model":"x","prompt":"x"}')"
+if [[ "$RESTRICTED_ENDPOINTS" != open ]]; then
+  check "images are admin-only (user key)" 403 "$("${CURL[@]}" -X POST "$BASE/v1/images/generations" "${AUTH[@]}" -d '{"model":"x","prompt":"x"}')"
+fi
+if [[ "$RESTRICTED_ENDPOINTS" == admin ]]; then
+  check "video is admin-only (user key)" 403 "$("${CURL[@]}" -X POST "$BASE/video" "${AUTH[@]}" -d '{"model":"x","prompt":"x"}')"
+fi
 check "user key cannot install models" 403 "$("${CURL[@]}" -X POST "$BASE/models/apply" "${AUTH[@]}" -d '{"id":"localai@laya-llama-cpp"}')"
 [[ -z "$EMBED_MODEL$RERANK_MODEL$DECISION_MODELS${CHAT_MODEL:-}" ]] && echo "note: no model names given, model calls were not tested (EMBED_MODEL, RERANK_MODEL, DECISION_MODELS, CHAT_MODEL)."
 

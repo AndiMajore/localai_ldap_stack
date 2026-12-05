@@ -48,6 +48,8 @@ services:
       PUBLIC_SCHEME: https
       API_RATE_AVERAGE: ${API_RATE_AVERAGE:-20}
       API_RATE_BURST: ${API_RATE_BURST:-60}
+      # blocked | admin | open: access to image/video/audio/... endpoints, see config/traefik/dynamic/routes.yml
+      RESTRICTED_ENDPOINTS: ${RESTRICTED_ENDPOINTS:-blocked}
     # Only reachable from the host itself; Apache forwards to this port.
     ports:
       - "127.0.0.1:${TRAEFIK_HTTP_PORT:-8081}:80"
