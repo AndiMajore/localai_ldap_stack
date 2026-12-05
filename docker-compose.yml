@@ -198,7 +198,8 @@ services:
         reservations:
           devices:
             - driver: nvidia
-              count: all
+#              count: all
+              device_ids:  ['1']
               capabilities: [gpu]
     # LocalAI fetches the OIDC configuration from https://auth.<domain> at startup and on login.
     # That request goes through Apache on the host (which has the real certificate). Needs Apache
