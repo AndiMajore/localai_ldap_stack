@@ -16,8 +16,8 @@ x-authentik-env: &authentik-env
   AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:?AUTHENTIK_SECRET_KEY required}
   AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_BOOTSTRAP_PASSWORD:?AUTHENTIK_BOOTSTRAP_PASSWORD required}
   AUTHENTIK_BOOTSTRAP_EMAIL: ${AUTHENTIK_BOOTSTRAP_EMAIL:-akadmin@example.org}
-  # Read by the blueprint in authentik/blueprints via !Env.
-  DOMAIN: ${DOMAIN}
+  # Read by the blueprint in config/authentik/blueprints via !Env.
+  AI_HOST: ${AI_HOST:-ai.${DOMAIN}}
   LOCALAI_OIDC_CLIENT_SECRET: ${LOCALAI_OIDC_CLIENT_SECRET:?LOCALAI_OIDC_CLIENT_SECRET required}
   # "-" (not ":-"): an empty value is kept and means "no group check".
   API_USERS_GROUP: ${API_USERS_GROUP-ai-api-users}
@@ -43,7 +43,8 @@ services:
     restart: unless-stopped
     command: --configFile=/etc/traefik/traefik.yml
     environment:
-      DOMAIN: ${DOMAIN}
+      AI_HOST: ${AI_HOST:-ai.${DOMAIN}}
+      AUTH_HOST: ${AUTH_HOST:-auth.${DOMAIN}}
       # The scheme clients see (Apache serves https); drives HSTS.
       PUBLIC_SCHEME: https
       API_RATE_AVERAGE: ${API_RATE_AVERAGE:-20}
@@ -130,7 +131,7 @@ services:
 
   authentik-blueprint:
     # One-shot: re-applies our blueprint on every `up`, so changes to .env values it reads
-    # (DOMAIN, secrets, PUBLIC_SCHEME) take effect; Authentik itself only re-applies on file changes.
+    # (AI_HOST, secrets, PUBLIC_SCHEME) take effect; Authentik itself only re-applies on file changes.
     image: ghcr.io/goauthentik/server:${AUTHENTIK_TAG:-2026.8.3}
     restart: "no"
     # Retries: on a fresh database Authentik creates its built-in flows and mappings (which the
@@ -156,7 +157,7 @@ services:
     image: localai/localai:${LOCALAI_TAG:-master-gpu-nvidia-cuda-12}
     restart: unless-stopped
     environment:
-      LOCALAI_BASE_URL: https://ai.${DOMAIN}
+      LOCALAI_BASE_URL: https://${AI_HOST:-ai.${DOMAIN}}
       LOCALAI_MODELS_PATH: /models
       LOCALAI_BACKENDS_PATH: /backends
       LOCALAI_DATA_PATH: /data
@@ -164,7 +165,7 @@ services:
       # --- auth: OIDC via Authentik, per-user API keys stored in Postgres ---
       LOCALAI_AUTH: "true"
       LOCALAI_AUTH_DATABASE_URL: postgres://localai:${LOCALAI_DB_PASS}@postgres:5432/localai?sslmode=disable
-      LOCALAI_OIDC_ISSUER: https://auth.${DOMAIN}/application/o/localai/
+      LOCALAI_OIDC_ISSUER: https://${AUTH_HOST:-auth.${DOMAIN}}/application/o/localai/
       LOCALAI_OIDC_CLIENT_ID: localai
       LOCALAI_OIDC_CLIENT_SECRET: ${LOCALAI_OIDC_CLIENT_SECRET}
       LOCALAI_DISABLE_LOCAL_AUTH: "true"
@@ -201,11 +202,11 @@ services:
 #              count: all
               device_ids:  ['1']
               capabilities: [gpu]
-    # LocalAI fetches the OIDC configuration from https://auth.<domain> at startup and on login.
+    # LocalAI fetches the OIDC configuration from https://<AUTH_HOST> at startup and on login.
     # That request goes through Apache on the host (which has the real certificate). Needs Apache
     # to listen on the Docker bridge too (e.g. *:443) and the host firewall to allow it.
     extra_hosts:
-      - "auth.${DOMAIN}:host-gateway"
+      - "${AUTH_HOST:-auth.${DOMAIN}}:host-gateway"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8080/readyz"]
       interval: 30s

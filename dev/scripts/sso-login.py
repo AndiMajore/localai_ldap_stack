@@ -8,6 +8,8 @@ Uses http:// (dev mode) by default; set SCHEME=https to test an HTTPS deployment
 (and REQUESTS_CA_BUNDLE=/path/ca.crt if its certificate comes from an internal CA).
 Requires: python3 with `requests`.
 """
+from __future__ import annotations
+
 import argparse
 import os
 import sys
@@ -19,12 +21,16 @@ import requests
 ROOT = Path(__file__).resolve().parent.parent.parent
 
 
-def env_value(key: str) -> str:
-    if key in os.environ:
+def env_value(key: str, default: str | None = None) -> str:
+    if os.environ.get(key):
         return os.environ[key]
     for line in (ROOT / ".env").read_text().splitlines():
         if line.startswith(f"{key}="):
-            return line.split("=", 1)[1]
+            value = line.split("=", 1)[1].strip("'\"")
+            if value:
+                return value
+    if default is not None:
+        return default
     raise SystemExit(f"{key} not set")
 
 
@@ -75,9 +81,11 @@ def main() -> int:
     ap.add_argument("--key-name", default="sso-login-script")
     args = ap.parse_args()
 
-    domain = env_value("DOMAIN")
+    domain = env_value("DOMAIN", "")
+    ai_host = env_value("AI_HOST", f"ai.{domain}")
+    auth_host = env_value("AUTH_HOST", f"auth.{domain}")
     scheme = os.environ.get("SCHEME", "http")
-    ai, auth = f"{scheme}://ai.{domain}", f"{scheme}://auth.{domain}"
+    ai, auth = f"{scheme}://{ai_host}", f"{scheme}://{auth_host}"
     s = requests.Session()
 
     try:

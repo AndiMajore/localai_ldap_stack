@@ -2,7 +2,7 @@
 # End-to-end checks against the running stack (production or dev).
 #   API_KEY=<key of a normal (non-admin) user> scripts/smoke.sh
 #   SCHEME=http ... for the plain-HTTP local mode (dev/compose.local.yml, also through an SSH tunnel).
-#   DOMAIN=... overrides the DOMAIN from .env (e.g. DOMAIN=localtest.me when testing a server).
+#   AI_HOST=... or DOMAIN=... override the values from .env (e.g. DOMAIN=localtest.me when testing a server).
 #   RESTRICTED_ENDPOINTS=blocked|admin|open: the stack's setting (default: from .env, else blocked).
 # No models are preinstalled, so model calls are only tested for the models you name (installed
 # beforehand by an admin):
@@ -11,11 +11,13 @@
 # Optional: REVOKED_KEY=<a paused/revoked key> to check it is rejected.
 set -uo pipefail
 cd "$(dirname "$0")/.."
-DOMAIN="${DOMAIN:-$(grep -E '^DOMAIN=' .env 2>/dev/null | cut -d= -f2)}"
+envval() { grep -E "^$1=" .env 2>/dev/null | cut -d= -f2- | tr -d "'\""; }
+DOMAIN="${DOMAIN:-$(envval DOMAIN)}"
+if [[ -z "${AI_HOST:-}" ]]; then AI_HOST="$(envval AI_HOST)"; AI_HOST="${AI_HOST:-ai.$DOMAIN}"; fi
 SCHEME="${SCHEME:-https}"
 RESTRICTED_ENDPOINTS="${RESTRICTED_ENDPOINTS:-$(grep -E '^RESTRICTED_ENDPOINTS=' .env 2>/dev/null | cut -d= -f2)}"
 RESTRICTED_ENDPOINTS="${RESTRICTED_ENDPOINTS:-blocked}"
-BASE="${SCHEME}://ai.${DOMAIN}"
+BASE="${SCHEME}://${AI_HOST}"
 CURL=(curl -sS -o /tmp/smoke-body.$$ -w '%{http_code}')
 EMBED_MODEL="${EMBED_MODEL:-}"
 RERANK_MODEL="${RERANK_MODEL:-}"

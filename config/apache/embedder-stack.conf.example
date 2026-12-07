@@ -2,7 +2,8 @@
 # Requires Apache >= 2.4.47 (for "upgrade=websocket") and the modules:
 #   ssl, proxy, proxy_http, headers, rewrite   (Debian/Ubuntu: a2enmod ssl proxy proxy_http headers rewrite)
 # Replace example.org, the certificate paths and, if changed, the port 8081 (TRAEFIK_HTTP_PORT).
-# Both names (ai. and auth.) must be covered by the certificate(s).
+# Both names (AI_HOST and AUTH_HOST, by default ai.<DOMAIN> and auth.<DOMAIN>) must be covered by the
+# certificate(s); they don't need to share a domain.
 
 <VirtualHost *:443>
     ServerName ai.example.org

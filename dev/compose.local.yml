@@ -20,8 +20,8 @@ services:
     networks:
       backend:
         aliases:
-          - ai.${DOMAIN}
-          - auth.${DOMAIN}
+          - ${AI_HOST:-ai.${DOMAIN}}
+          - ${AUTH_HOST:-auth.${DOMAIN}}
 
   authentik-server:
     environment:
@@ -37,7 +37,7 @@ services:
 
   localai:
     environment:
-      LOCALAI_BASE_URL: http://ai.${DOMAIN}
-      LOCALAI_OIDC_ISSUER: http://auth.${DOMAIN}/application/o/localai/
-    # Resolve auth.<domain> via the Traefik network alias instead of the host (production setting).
+      LOCALAI_BASE_URL: http://${AI_HOST:-ai.${DOMAIN}}
+      LOCALAI_OIDC_ISSUER: http://${AUTH_HOST:-auth.${DOMAIN}}/application/o/localai/
+    # Resolve the auth host via the Traefik network alias instead of the host (production setting).
     extra_hosts: !reset []

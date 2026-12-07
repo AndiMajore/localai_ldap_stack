@@ -1,5 +1,6 @@
 # Dynamic routing. Go-templated by Traefik: {{ env "X" }} reads the container environment.
-{{ $domain := env "DOMAIN" }}
+{{ $ai := env "AI_HOST" }}
+{{ $auth := env "AUTH_HOST" }}
 {{/* PUBLIC_SCHEME is the scheme clients see: https behind Apache, http in dev. */}}
 {{ $publicHttps := ne (env "PUBLIC_SCHEME") "http" }}
 {{/* RESTRICTED_ENDPOINTS: what happens to everything beyond text, embeddings, rerank and decisions
@@ -18,7 +19,7 @@ http:
     # The admin-only middleware asks LocalAI whether the request's login (API key or browser
     # session) belongs to an admin.
     ai-restricted-admin:
-      rule: "Host(`ai.{{ $domain }}`) && ((PathRegexp(`^/(v1/)?(engines|audio|tts|text-to-speech|vad|detection|face|voice|video|3d|sound-generation|realtime|mcp|tokenize|detokenize|moderations|stores)(/|$)`) || PathPrefix(`/api/fine-tuning`) || PathPrefix(`/api/quantization`) || PathPrefix(`/api/pii`) || PathPrefix(`/api/voice-profiles`) || PathPrefix(`/api/agents`)) || PathRegexp(`^/(v1/)?images/`))"
+      rule: "Host(`{{ $ai }}`) && ((PathRegexp(`^/(v1/)?(engines|audio|tts|text-to-speech|vad|detection|face|voice|video|3d|sound-generation|realtime|mcp|tokenize|detokenize|moderations|stores)(/|$)`) || PathPrefix(`/api/fine-tuning`) || PathPrefix(`/api/quantization`) || PathPrefix(`/api/pii`) || PathPrefix(`/api/voice-profiles`) || PathPrefix(`/api/agents`)) || PathRegexp(`^/(v1/)?images/`))"
       priority: 1100
       entryPoints: [web]
       middlewares: [admin-only, secure-headers]
@@ -27,7 +28,7 @@ http:
     # RESTRICTED_ENDPOINTS=blocked (default): these endpoints are never exposed, even though
     # LocalAI would serve them ...
     ai-blocked:
-      rule: "Host(`ai.{{ $domain }}`) && (PathRegexp(`^/(v1/)?(engines|audio|tts|text-to-speech|vad|detection|face|voice|video|3d|sound-generation|realtime|mcp|tokenize|detokenize|moderations|stores)(/|$)`) || PathPrefix(`/api/fine-tuning`) || PathPrefix(`/api/quantization`) || PathPrefix(`/api/pii`) || PathPrefix(`/api/voice-profiles`) || PathPrefix(`/api/agents`))"
+      rule: "Host(`{{ $ai }}`) && (PathRegexp(`^/(v1/)?(engines|audio|tts|text-to-speech|vad|detection|face|voice|video|3d|sound-generation|realtime|mcp|tokenize|detokenize|moderations|stores)(/|$)`) || PathPrefix(`/api/fine-tuning`) || PathPrefix(`/api/quantization`) || PathPrefix(`/api/pii`) || PathPrefix(`/api/voice-profiles`) || PathPrefix(`/api/agents`))"
       priority: 1000
       entryPoints: [web]
       middlewares: [deny-all]
@@ -35,7 +36,7 @@ http:
 
     # ... except image generation, which admins may use.
     ai-images-admin:
-      rule: "Host(`ai.{{ $domain }}`) && PathRegexp(`^/(v1/)?images/`)"
+      rule: "Host(`{{ $ai }}`) && PathRegexp(`^/(v1/)?images/`)"
       priority: 1100
       entryPoints: [web]
       middlewares: [admin-only, api-ratelimit, api-bodylimit, secure-headers]
@@ -44,7 +45,7 @@ http:
 
     # 2) The inference API: embeddings, rerank, decisions, chat/completions. Rate-limited per API key.
     ai-api:
-      rule: "Host(`ai.{{ $domain }}`) && (Path(`/v1/embeddings`) || Path(`/embeddings`) || Path(`/v1/rerank`) || Path(`/v1/systemone`) || PathPrefix(`/v1/systemone/`) || PathRegexp(`^/(v1/)?(chat/completions|completions|responses|messages|edits)(/|$)`))"
+      rule: "Host(`{{ $ai }}`) && (Path(`/v1/embeddings`) || Path(`/embeddings`) || Path(`/v1/rerank`) || Path(`/v1/systemone`) || PathPrefix(`/v1/systemone/`) || PathRegexp(`^/(v1/)?(chat/completions|completions|responses|messages|edits)(/|$)`))"
       priority: 500
       entryPoints: [web]
       middlewares: [api-ratelimit, api-bodylimit, secure-headers]
@@ -53,14 +54,14 @@ http:
     # 3) Everything else on ai.<domain>: LocalAI web UI (SSO login, API key management),
     #    /v1/models, auth endpoints, admin pages (admin role enforced by LocalAI).
     ai-ui:
-      rule: Host(`ai.{{ $domain }}`)
+      rule: Host(`{{ $ai }}`)
       priority: 10
       entryPoints: [web]
       middlewares: [secure-headers]
       service: localai
 
     auth:
-      rule: Host(`auth.{{ $domain }}`)
+      rule: Host(`{{ $auth }}`)
       entryPoints: [web]
       service: authentik
 

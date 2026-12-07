@@ -66,8 +66,8 @@ Day to day you only touch `.env`; models are managed in the LocalAI UI.
 
 - A Linux server with Docker (Engine 25+, Compose v2), an NVIDIA GPU and the NVIDIA container toolkit
   (sizing: see [Models](#models)).
-- **Two DNS names** pointing at the server, e.g. `ai.example.org` and `auth.example.org`, and a TLS certificate
-  covering both.
+- **Two DNS names** pointing at the server, e.g. `ai.example.org` and `auth.example.org` (they may also be in
+  different domains, see `AI_HOST`/`AUTH_HOST`), and TLS certificates covering both.
 - A reverse proxy on the server that terminates HTTPS. Apache (≥ 2.4.47) is described below; any proxy that meets
   the [requirements](#reverse-proxy-requirements) works.
 - Access to your LDAP / Active Directory: a read-only service account (see [LDAP / AD](#ldap--active-directory)).
@@ -132,7 +132,7 @@ Users, API keys and installed models are kept when you go live in step 3.
 
 ### 3. Go live behind the reverse proxy
 
-Set the real `DOMAIN` in `.env` (`LOCAL_HTTP_PORT` is then unused) and restart **without** the local-mode file:
+Set the real `DOMAIN` (or `AI_HOST` and `AUTH_HOST`) in `.env` (`LOCAL_HTTP_PORT` is then unused) and restart **without** the local-mode file:
 
 ```bash
 docker compose up -d
@@ -189,6 +189,7 @@ spaces or parentheses in **single quotes** (Compose would alter them otherwise).
 | Variable | Default | Meaning |
 |---|---|---|
 | `DOMAIN` | – | Base domain. The stack is served as `ai.${DOMAIN}` and `auth.${DOMAIN}`. |
+| `AI_HOST`, `AUTH_HOST` | `ai.${DOMAIN}`, `auth.${DOMAIN}` | Set these instead if the two names don't share a domain, e.g. `ai.testlocation1.de` and `auth.testauth.com`. Leave them empty for the SSH tunnel test. |
 | `TRAEFIK_HTTP_PORT` | `8081` | Local port the reverse proxy forwards to (`127.0.0.1` only). |
 | `TRAEFIK_TAG`, `AUTHENTIK_TAG` | pinned versions | Image versions. |
 | `LOCALAI_TAG` | `master-gpu-nvidia-cuda-12` | LocalAI image. Decision models need a `master` build; on Blackwell GPUs use `master-gpu-nvidia-cuda-13`. Pin a digest in production. |

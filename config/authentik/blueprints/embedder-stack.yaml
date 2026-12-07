@@ -91,7 +91,7 @@ entries:
         - refresh_token
       redirect_uris:
         - matching_mode: strict
-          url: !Format ["%s://ai.%s/api/auth/oidc/callback", !Env [PUBLIC_SCHEME, https], !Env DOMAIN]
+          url: !Format ["%s://%s/api/auth/oidc/callback", !Env [PUBLIC_SCHEME, https], !Env AI_HOST]
           redirect_uri_type: authorization
       issuer_mode: per_provider
       sub_mode: hashed_user_id
@@ -109,7 +109,7 @@ entries:
     attrs:
       name: Embedding & Decision API
       provider: !KeyOf localai-provider
-      meta_launch_url: !Format ["%s://ai.%s/", !Env [PUBLIC_SCHEME, https], !Env DOMAIN]
+      meta_launch_url: !Format ["%s://%s/", !Env [PUBLIC_SCHEME, https], !Env AI_HOST]
       meta_description: Embeddings, reranking and decision models. Log in to manage your API keys.
       policy_engine_mode: any
 
