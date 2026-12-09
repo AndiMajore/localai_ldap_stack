@@ -21,6 +21,7 @@ x-authentik-env: &authentik-env
   LOCALAI_OIDC_CLIENT_SECRET: ${LOCALAI_OIDC_CLIENT_SECRET:?LOCALAI_OIDC_CLIENT_SECRET required}
   # "-" (not ":-"): an empty value is kept and means "no group check".
   API_USERS_GROUP: ${API_USERS_GROUP-ai-api-users}
+  LOGIN_TITLE: ${LOGIN_TITLE:-}
   LDAP_URL: ${LDAP_URL:?LDAP_URL required}
   LDAP_START_TLS: ${LDAP_START_TLS:-false}
   LDAP_BIND_DN: ${LDAP_BIND_DN:?LDAP_BIND_DN required}
@@ -206,7 +207,8 @@ services:
     # That request goes through Apache on the host (which has the real certificate). Needs Apache
     # to listen on the Docker bridge too (e.g. *:443) and the host firewall to allow it.
     extra_hosts:
-      - "${AUTH_HOST:-auth.${DOMAIN}}:host-gateway"
+      # AUTH_HOST_IP: set to the server's public IP if the host firewall blocks containers -> host:443.
+      - "${AUTH_HOST:-auth.${DOMAIN}}:${AUTH_HOST_IP:-host-gateway}"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8080/readyz"]
       interval: 30s

@@ -159,7 +159,7 @@ To test before opening it to everyone, restrict the vhosts first (e.g. `Require 
 | Tell the stack the public scheme is https | `RequestHeader set X-Forwarded-Proto "https"` | Otherwise the login redirects to `http://` URLs and fails. |
 | Pass WebSockets | `ProxyPass … upgrade=websocket` | The Authentik login UI and LocalAI's live logs use them. |
 | Long timeouts | `ProxyTimeout 3600` | The first request to a model includes loading it; video generation can take long. |
-| Reachable from containers | Apache listens on `*:443` | LocalAI itself calls `https://auth.<domain>` (through the proxy) to verify logins. A host firewall must allow Docker containers to reach port 443 on the host. |
+| Reachable from containers | Apache listens on `*:443` | LocalAI itself calls `https://auth.<domain>` (through the proxy) to verify logins. A host firewall must allow Docker containers to reach port 443 on the host, e.g. nftables: `iifname "br-*" tcp dport 443 accept` in the input chain (covers every Docker network, whatever its subnet). Symptom if blocked: *Sign in with SSO* gives 404, and `docker compose exec localai curl https://auth.<domain>` times out. |
 
 If the proxy's certificate comes from an internal CA, put the CA certificate (PEM) into `config/ca/` so LocalAI
 trusts it.
@@ -189,6 +189,8 @@ spaces or parentheses in **single quotes** (Compose would alter them otherwise).
 | Variable | Default | Meaning |
 |---|---|---|
 | `DOMAIN` | – | Base domain. The stack is served as `ai.${DOMAIN}` and `auth.${DOMAIN}`. |
+| `LOGIN_TITLE` | Authentik's default | Heading of the login page, e.g. `'Use your username or your email address'`. |
+| `AUTH_HOST_IP` | host via Docker bridge | Address LocalAI uses to reach the auth host through the proxy. Only needed if the proxy doesn't listen on the Docker bridge; then set the server's public IP. A firewall that blocks containers needs a rule instead (see [requirements](#reverse-proxy-requirements)). |
 | `AI_HOST`, `AUTH_HOST` | `ai.${DOMAIN}`, `auth.${DOMAIN}` | Set these instead if the two names don't share a domain, e.g. `ai.testlocation1.de` and `auth.testauth.com`. Leave them empty for the SSH tunnel test. |
 | `TRAEFIK_HTTP_PORT` | `8081` | Local port the reverse proxy forwards to (`127.0.0.1` only). |
 | `TRAEFIK_TAG`, `AUTHENTIK_TAG` | pinned versions | Image versions. |

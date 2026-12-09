@@ -151,3 +151,12 @@ entries:
       enabled: true
       negate: false
       timeout: 30
+
+  # ----------------------------------------------------------- login page ---
+  # Heading of the login page (Authentik's default authentication flow). LOGIN_TITLE in .env;
+  # empty = Authentik's default. Re-applied on every `docker compose up`.
+  - model: authentik_flows.flow
+    identifiers:
+      slug: default-authentication-flow
+    attrs:
+      title: !Env [LOGIN_TITLE, "Welcome to authentik!"]
