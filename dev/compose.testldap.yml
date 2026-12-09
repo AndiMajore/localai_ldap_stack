@@ -25,7 +25,7 @@ services:
       timeout: 5s
       retries: 10
       start_period: 15s
-    networks: [backend]
+    networks: [frontend]
 
   ldap-seed:
     # One-shot: sets the test users' passwords (the bootstrap LDIF carries none).
@@ -41,7 +41,7 @@ services:
     depends_on:
       openldap:
         condition: service_healthy
-    networks: [backend]
+    networks: [frontend]
 
   authentik-worker:
     depends_on:

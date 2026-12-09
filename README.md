@@ -40,6 +40,11 @@ Traefik ──── ai.<domain> ───► LocalAI    models, API, web UI, us
 | **LocalAI** | Runs the models and serves the API, the web UI, user accounts and API keys. Loads models on demand and unloads idle ones. |
 | **Postgres** | Data of Authentik (config, synced users) and LocalAI (users, hashed API keys, usage). |
 
+**Networks:** `frontend` connects Traefik, Authentik and LocalAI and gives them outbound access (LDAP, model
+downloads). `database` is an internal network without outside access; only Postgres, Authentik and LocalAI are on it.
+All containers run with `no-new-privileges`; Traefik additionally read-only and without Linux capabilities except
+binding its port. Container logs are rotated (5 × 20 MB per container).
+
 **Login flow:** a user opens `https://ai.<domain>`, clicks *Sign in with SSO*, logs in on `https://auth.<domain>`
 with their directory credentials, and lands back in LocalAI. There they create API keys for scripts and apps.
 
@@ -190,11 +195,11 @@ spaces or parentheses in **single quotes** (Compose would alter them otherwise).
 |---|---|---|
 | `DOMAIN` | – | Base domain. The stack is served as `ai.${DOMAIN}` and `auth.${DOMAIN}`. |
 | `LOGIN_TITLE` | Authentik's default | Heading of the login page, e.g. `'Use your username or your email address'`. |
-| `AUTH_HOST_IP` | host via Docker bridge | Address LocalAI uses to reach the auth host through the proxy. Only needed if the proxy doesn't listen on the Docker bridge; then set the server's public IP. A firewall that blocks containers needs a rule instead (see [requirements](#reverse-proxy-requirements)). |
 | `AI_HOST`, `AUTH_HOST` | `ai.${DOMAIN}`, `auth.${DOMAIN}` | Set these instead if the two names don't share a domain, e.g. `ai.testlocation1.de` and `auth.testauth.com`. Leave them empty for the SSH tunnel test. |
 | `TRAEFIK_HTTP_PORT` | `8081` | Local port the reverse proxy forwards to (`127.0.0.1` only). |
 | `TRAEFIK_TAG`, `AUTHENTIK_TAG` | pinned versions | Image versions. |
 | `LOCALAI_TAG` | `master-gpu-nvidia-cuda-12` | LocalAI image. Decision models need a `master` build; on Blackwell GPUs use `master-gpu-nvidia-cuda-13`. Pin a digest in production. |
+| `LOCALAI_GPUS` | `all` | GPUs LocalAI may use: `all`, or IDs as listed by `nvidia-smi`, e.g. `1` or `0,1`. |
 | `LOCALAI_BACKENDS` | `cuda12-transformers,cuda12-rerankers,cuda12-llama-cpp-development` | Backends installed on start. Prefix must match the image (`cuda12-`, `cuda13-`, `cpu-`); llama-cpp must be the `-development` build. |
 | `AUTHENTIK_BOOTSTRAP_EMAIL` | – | Email of Authentik's local admin `akadmin` (admin UI: `https://auth.<domain>/if/admin/`). |
 

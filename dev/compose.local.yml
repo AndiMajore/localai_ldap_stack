@@ -18,7 +18,7 @@ services:
     # LocalAI reaches Authentik inside the Docker network under its public name (no proxy, no
     # host port involved), so the host port above can be anything.
     networks:
-      backend:
+      frontend:
         aliases:
           - ${AI_HOST:-ai.${DOMAIN}}
           - ${AUTH_HOST:-auth.${DOMAIN}}

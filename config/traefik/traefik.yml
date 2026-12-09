@@ -19,6 +19,14 @@ entryPoints:
         # Cold model loads and video generation can take a long time.
         readTimeout: 60m
         writeTimeout: 60m
+    http:
+      # Drop headers that alias managed ones (X_Forwarded_For for X-Forwarded-For) instead of passing them on.
+      aliasHeadersStrategy: delete
+  # Internal only (not published): healthcheck ping.
+  traefik:
+    address: ":8080"
+    http:
+      aliasHeadersStrategy: delete
 
 providers:
   file:
@@ -37,7 +45,3 @@ accessLog:
   fields:
     headers:
       defaultMode: drop
-
-metrics:
-  prometheus:
-    addRoutersLabels: true

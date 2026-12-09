@@ -40,6 +40,11 @@
     # upgrade=websocket: the Authentik login and admin UI use WebSockets.
     ProxyPass        / http://127.0.0.1:8081/ upgrade=websocket
     ProxyPassReverse / http://127.0.0.1:8081/
+
+    # Optional hardening: Authentik's admin UI only from your network. Users only need the login pages.
+    #<Location /if/admin/>
+    #    Require ip 10.0.0.0/8 192.168.0.0/16
+    #</Location>
 </VirtualHost>
 
 # Optional: redirect plain HTTP to HTTPS.
