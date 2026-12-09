@@ -4,7 +4,7 @@ name: embedder-stack
 #
 #   client ──https──► Apache :443 ──http──► 127.0.0.1:${TRAEFIK_HTTP_PORT} Traefik ──► LocalAI / Authentik
 #
-# Only Traefik publishes a port, on 127.0.0.1. Example vhost: config/apache/embedder-stack.conf.example.
+# Only Traefik publishes a port (default 8080 or 8081), on 127.0.0.1. Example vhost: config/apache/embedder-stack.conf.example.
 # Networks: "frontend" connects Traefik, Authentik and LocalAI (and gives them outbound access for
 # LDAP and model downloads); "database" is internal (no outside access) and holds only Postgres.
 # Local development and the SSH tunnel test: see dev/README.md.
