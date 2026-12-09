@@ -17,8 +17,6 @@ Compose stack behind your existing reverse proxy.
 (`open`, e.g. for testing); see [Access to further endpoints](#access-to-further-endpoints). Everything requires a
 login or API key in every setting.
 
-For local development (test directory, no reverse proxy) see [`dev/README.md`](dev/README.md).
-
 ## How it works
 
 ```
@@ -55,13 +53,14 @@ docker-compose.yml      the stack
 .env.example            all settings (copy to .env)
 config/                 component configuration, mounted into the containers
   apache/                 example vhosts for the reverse proxy
-  authentik/              login setup (LDAP source, OIDC app, access rule), filled from .env
+  authentik/              login setup (LDAP source, OIDC app, access rule, login text), filled from .env
   ca/                     optional extra CA certificates (internal CA)
-  localai/                example model configs (reference only, nothing is preinstalled)
   postgres/  traefik/     database init, routing rules
-scripts/                gen-secrets.sh, smoke.sh
-dev/                    local development only
+scripts/gen-secrets.sh  fills the secrets in .env
 ```
+
+Development and test tools (test LDAP directory, local mode without proxy, smoke test, example model configs) live on
+the `dev` branch.
 
 Day to day you only touch `.env`; models are managed in the LocalAI UI.
 
@@ -85,76 +84,30 @@ scripts/gen-secrets.sh     # fills all empty passwords and keys in .env with ran
 $EDITOR .env               # at least: DOMAIN, LDAP_*, image tags (see below)
 ```
 
-### 2. Test privately through an SSH tunnel (recommended)
-
-Before DNS, certificates and the reverse proxy are in place, run the stack in **local mode**: plain HTTP, bound to
-`127.0.0.1` on the server only, so nothing is reachable from outside. You reach it from your workstation through an
-SSH tunnel. In `.env` on the server, set temporarily:
-
-```bash
-DOMAIN=localtest.me      # resolves to 127.0.0.1 everywhere, so the browser ends up in the tunnel
-LOCAL_HTTP_PORT=8080     # any free port on the server (Apache usually has 80)
-```
-
-On the **server**:
-
-```bash
-docker compose -f docker-compose.yml -f dev/compose.local.yml up -d
-docker compose ps          # all services "healthy", the one-shot helper "Exited (0)"
-```
-
-The first start takes a while: Authentik initialises its database (~3–5 min) and LocalAI downloads its backends
-(~15 GB). `docker compose logs -f localai` shows the progress.
-
-On your **workstation**, open the tunnel. The local side must be port **80**, because the stack's URLs
-(`http://ai.localtest.me`) have no port and the login redirects must match. Port 80 needs root, so either use `sudo`
-(then give your key explicitly, since root has its own SSH config):
-
-```bash
-sudo ssh -N -L 80:127.0.0.1:8080 -i ~/.ssh/id_ed25519 user@server
-```
-
-or allow unprivileged users to bind port 80 once (until reboot) and use plain `ssh`:
-
-```bash
-sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80
-ssh -N -L 80:127.0.0.1:8080 user@server
-```
-
-Then, on the workstation:
-
-1. Open <http://ai.localtest.me> → *Sign in with SSO* → log in with a directory account. The first login becomes
-   admin (see [step 4](#4-first-login-and-admin)). If login loops or the browser forces https, use a private window.
-2. As admin, install the models you need (*Models*, see [Models](#models)).
-3. As a normal user, create an API key and run the smoke test from the repository on your workstation:
-   ```bash
-   DOMAIN=localtest.me SCHEME=http API_KEY=<key> EMBED_MODEL=<name> DECISION_MODELS="<name>" scripts/smoke.sh
-   ```
-4. Check the Authentik admin UI at <http://auth.localtest.me/if/admin/> (user `akadmin`): the LDAP source shows the
-   connection status and the synced users.
-
-Users, API keys and installed models are kept when you go live in step 3.
-
-### 3. Go live behind the reverse proxy
-
-Set the real `DOMAIN` (or `AI_HOST` and `AUTH_HOST`) in `.env` (`LOCAL_HTTP_PORT` is then unused) and restart **without** the local-mode file:
+### 2. Start
 
 ```bash
 docker compose up -d
+docker compose ps          # all services "healthy", the one-shot authentik-blueprint "Exited (0)"
 ```
 
-Then point both hostnames at `http://127.0.0.1:8081` (or `TRAEFIK_HTTP_PORT`). For Apache, start from
+The first start takes a while: Authentik initialises its database (~3–5 min) and LocalAI downloads its backends
+(several GB). `docker compose logs -f localai` shows the progress.
+
+### 3. Reverse proxy
+
+Point both hostnames at `http://127.0.0.1:8081` (or `TRAEFIK_HTTP_PORT`). For Apache, start from
 [`config/apache/embedder-stack.conf.example`](config/apache/embedder-stack.conf.example):
 
 ```bash
 sudo a2enmod ssl proxy proxy_http headers rewrite
 sudo cp config/apache/embedder-stack.conf.example /etc/apache2/sites-available/embedder-stack.conf
-sudo $EDITOR /etc/apache2/sites-available/embedder-stack.conf    # domain names, certificate paths, port
+sudo $EDITOR /etc/apache2/sites-available/embedder-stack.conf    # host names, certificate paths, port
 sudo a2ensite embedder-stack && sudo apachectl configtest && sudo systemctl reload apache2
 ```
 
-To test before opening it to everyone, restrict the vhosts first (e.g. `Require ip <your network>` in a
-`<Location />` block), run `API_KEY=<key> scripts/smoke.sh` against the real domain, then lift the restriction.
+To test before opening it to everyone, restrict the vhosts first (`Require ip <your network>` in a `<Location />`
+block), then lift the restriction.
 
 #### Reverse proxy requirements
 
@@ -176,10 +129,10 @@ To make this independent of who comes first, set `LOCALAI_ADMIN_EMAIL` to that p
 More admins: as admin, *Users* page in LocalAI → change role. Members of an LDAP group do **not** become admin
 automatically.
 
-Then verify with a normal user's API key (name the models you installed to test them too):
+Then check with a normal user's API key:
 
 ```bash
-API_KEY=<key> EMBED_MODEL=<name> DECISION_MODELS="<name>" scripts/smoke.sh
+curl -sS https://ai.<domain>/v1/models -H "Authorization: Bearer <key>"
 ```
 
 ## Configuration (`.env`)
@@ -195,7 +148,7 @@ spaces or parentheses in **single quotes** (Compose would alter them otherwise).
 |---|---|---|
 | `DOMAIN` | – | Base domain. The stack is served as `ai.${DOMAIN}` and `auth.${DOMAIN}`. |
 | `LOGIN_TITLE` | Authentik's default | Heading of the login page, e.g. `'Use your username or your email address'`. |
-| `AI_HOST`, `AUTH_HOST` | `ai.${DOMAIN}`, `auth.${DOMAIN}` | Set these instead if the two names don't share a domain, e.g. `ai.testlocation1.de` and `auth.testauth.com`. Leave them empty for the SSH tunnel test. |
+| `AI_HOST`, `AUTH_HOST` | `ai.${DOMAIN}`, `auth.${DOMAIN}` | Set these instead if the two names don't share a domain, e.g. `ai.testlocation1.de` and `auth.testauth.com`. |
 | `TRAEFIK_HTTP_PORT` | `8081` | Local port the reverse proxy forwards to (`127.0.0.1` only). |
 | `TRAEFIK_TAG`, `AUTHENTIK_TAG` | pinned versions | Image versions. |
 | `LOCALAI_TAG` | `master-gpu-nvidia-cuda-12` | LocalAI image. Decision models need a `master` build; on Blackwell GPUs use `master-gpu-nvidia-cuda-13`. Pin a digest in production. |
@@ -300,12 +253,11 @@ curl https://ai.example.org/v1/systemone -H "Authorization: Bearer $KEY" -H 'Con
 ## Models
 
 **No models are preinstalled.** Admins install them in the LocalAI UI (*Models*: from the gallery, or imported from
-Hugging Face); only the backends (inference engines) are installed on start (`LOCALAI_BACKENDS`). Example configs to
-paste or adapt are in [`config/localai/model-examples/`](config/localai/model-examples/).
+Hugging Face); only the backends (inference engines) are installed on start (`LOCALAI_BACKENDS`).
 
 - **Embedders / rerankers:** any Hugging Face sentence-transformers model (`backend: transformers`,
   `type: SentenceTransformer`) or cross-encoder (`backend: rerankers`); GGUF via `backend: llama-cpp`. Good starting
-  points: `bge-m3` and `bge-reranker-v2-m3` (the examples).
+  points: `bge-m3` and `bge-reranker-v2-m3`.
 - **Decision models** only run if their architecture is supported: `llama-cpp` (gallery: `laya-llama-cpp`,
   `kev-4b-llama-cpp`, `lev-llama-cpp`, `nimble-9b-v3-llama-cpp`) on any GPU, `vllm-cpp` (Tev1, GLiNER2.5-Decide, …)
   on Blackwell GPUs or, slowly, on the CPU (`cpu-vllm-cpp-development` in `LOCALAI_BACKENDS`). Tev1 needs
@@ -337,13 +289,11 @@ For example bge-m3 and bge-reranker-v2-m3 need ~2.3 GB each, Kev-4B ~3 GB, Laya 
 | LDAP sync fails with `noSuchObject` | `LDAP_BASE_DN` / `LDAP_USER_DN` / `LDAP_GROUP_DN` point to a non-existent location. |
 | User exists in LDAP but can't log in | Not matched by `LDAP_USER_FILTER`, not in `API_USERS_GROUP`, or no sync yet. The LDAP source in Authentik shows the last sync. |
 | Login ends on an `http://` URL / issuer error | Reverse proxy misses `X-Forwarded-Proto https` or `ProxyPreserveHost On`. |
-| Login doesn't start, LocalAI logs OIDC errors | LocalAI can't reach `https://auth.<domain>` through the proxy (firewall, Apache not on `*:443`, internal CA → `config/ca/`). Test: `docker compose exec localai curl -sS https://auth.<domain>/application/o/localai/.well-known/openid-configuration`. |
+| *Sign in with SSO* gives 404, or LocalAI logs OIDC errors | LocalAI can't reach `https://auth.<domain>` through the proxy (firewall, Apache not on `*:443`, internal CA → `config/ca/`). Test: `docker compose exec localai curl -sS https://auth.<domain>/application/o/localai/.well-known/openid-configuration`. |
 | `HTTP 403` in the UI | The endpoint is blocked or admin-only; see `RESTRICTED_ENDPOINTS`. |
 | Model fails: `check_tensor_dims` / `wrong number of tensors` | Release `llama-cpp` backend instead of `-development`. Fix `LOCALAI_BACKENDS`, remove the old one (`docker compose exec localai rm -rf /backends/cuda12-llama-cpp`), restart. |
-| Model fails: `no kernel image is available` | `vllm-cpp` CUDA build on a non-Blackwell GPU; use `cpu-vllm-cpp-development`. |
+| Model fails: `no kernel image is available` / `sm_120 is not compatible` | Backend build doesn't match the GPU. On Blackwell: `LOCALAI_TAG=master-gpu-nvidia-cuda-13` and `cuda13-*` backends; remove old `cuda12-*` ones from `/backends`. `vllm-cpp` CUDA builds need Blackwell. |
 | Model fails: `cudaMalloc failed: out of memory` | Lower `LOCALAI_MAX_ACTIVE_BACKENDS`. |
 | Model download fails with `401` / "Cannot access gated repo" | Gated model: accept its terms on huggingface.co and set `HF_TOKEN` in `.env` (then `docker compose up -d`). |
 | `load is in cooldown after a recent failure` | LocalAI waits after failed loads. Fix the config, then wait or `docker compose restart localai`. |
 | Services stay "starting" on the first start | Normal for a few minutes (database setup, backend downloads). |
-| SSH tunnel test: login loops back or the browser forces https | Earlier https visits left cookies/HSTS for `localtest.me`: use a private window. |
-| SSH tunnel test: `ssh: bind ... Permission denied` on port 80 | Port 80 needs root: use `sudo ssh …` or `sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80`. |

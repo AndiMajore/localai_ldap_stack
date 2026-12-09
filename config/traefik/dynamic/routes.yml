@@ -1,8 +1,6 @@
 # Dynamic routing. Go-templated by Traefik: {{ env "X" }} reads the container environment.
 {{ $ai := env "AI_HOST" }}
 {{ $auth := env "AUTH_HOST" }}
-{{/* PUBLIC_SCHEME is the scheme clients see: https behind Apache, http in dev. */}}
-{{ $publicHttps := ne (env "PUBLIC_SCHEME") "http" }}
 {{/* RESTRICTED_ENDPOINTS: what happens to everything beyond text, embeddings, rerank and decisions
      (image/video/3D/sound generation, speech, realtime, agents, fine-tuning, ...).
        blocked (default, also for unknown values): images admins only, everything else answers 403
@@ -92,9 +90,9 @@ http:
 
     secure-headers:
       headers:
-        stsSeconds: {{ if $publicHttps }}31536000{{ else }}0{{ end }}
-        # Traefik itself only sees plain HTTP from Apache; send HSTS based on the public scheme.
-        forceSTSHeader: {{ $publicHttps }}
+        stsSeconds: 31536000
+        # Traefik only sees plain HTTP from Apache; send HSTS anyway (clients always use https).
+        forceSTSHeader: true
         contentTypeNosniff: true
         referrerPolicy: same-origin
         frameDeny: true
