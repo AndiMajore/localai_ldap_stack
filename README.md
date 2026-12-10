@@ -153,6 +153,8 @@ spaces or parentheses in **single quotes** (Compose would alter them otherwise).
 | `TRAEFIK_TAG`, `AUTHENTIK_TAG` | pinned versions | Image versions. |
 | `LOCALAI_TAG` | `master-gpu-nvidia-cuda-12` | LocalAI image. Decision models need a `master` build; on Blackwell GPUs use `master-gpu-nvidia-cuda-13`. Pin a digest in production. |
 | `LOCALAI_GPUS` | `all` | GPUs LocalAI may use: `all`, or IDs as listed by `nvidia-smi`, e.g. `1` or `0,1`. |
+| `LOCALAI_REQUIRE_BACKEND_INTEGRITY` | `true` | Install only backend images signed by LocalAI's release pipeline (Sigstore). Unsigned or foreign images are refused. |
+| `LOCALAI_DISABLE_BACKEND_INSTALL` | `false` | `true` freezes the installed backends: no installs or upgrades, not even from the UI. |
 | `LOCALAI_BACKENDS` | `cuda12-transformers,cuda12-rerankers,cuda12-llama-cpp-development` | Backends installed on start. Prefix must match the image (`cuda12-`, `cuda13-`, `cpu-`); llama-cpp must be the `-development` build. |
 | `AUTHENTIK_BOOTSTRAP_EMAIL` | – | Email of Authentik's local admin `akadmin` (admin UI: `https://auth.<domain>/if/admin/`). |
 
@@ -200,7 +202,7 @@ CA, import it there under *System → Certificates* and select it on the LDAP so
 | Variable | Default | Meaning |
 |---|---|---|
 | `LOCALAI_ADMIN_EMAIL` | empty | This user becomes admin on login. Empty: only the first login becomes admin. |
-| `HF_TOKEN` | empty | Hugging Face read token for **gated** models (e.g. FLUX.1): accept the model's terms on huggingface.co with the account the token belongs to. |
+| `HF_TOKEN` | empty | Hugging Face token for **gated** models (e.g. FLUX.1): accept the model's terms on huggingface.co with the account the token belongs to. Use a fine-grained token with read access only. |
 | `LOCALAI_DEFAULT_API_KEY_EXPIRY` | `180d` | Lifetime of new API keys (empty = never). Limits how long keys of people who left keep working. |
 | `LOCALAI_WATCHDOG_IDLE_TIMEOUT` | `20m` | Unload a model after this idle time. |
 | `LOCALAI_MAX_ACTIVE_BACKENDS` | `4` | Max. models in GPU memory at once (least recently used is evicted). Size to your GPU, see [Models](#models). |
@@ -274,12 +276,31 @@ For example bge-m3 and bge-reranker-v2-m3 need ~2.3 GB each, Kev-4B ~3 GB, Laya 
 ## Operations
 
 - **Logs / status:** `docker compose ps`, `docker compose logs -f <service>`.
-- **Update:** change the image tags in `.env`, then `docker compose pull && docker compose up -d`.
+- **Commands inside LocalAI** (e.g. installing a backend by name) run as LocalAI's own user, not as root; files
+  root creates there can stop LocalAI from starting:
+  `docker compose exec -u 10001 localai /local-ai backends install <name>`.
 - **Backup:** the volumes `postgres` (users, keys, configuration) and `localai-data` (the secret API keys are hashed
   with; without it, existing keys stop working). Models and backends can be downloaded again.
 - **Revoking access:** removing someone from the directory group (or filter) stops new logins after the next sync.
   Their existing API keys keep working until they expire, or until an admin disables the user on LocalAI's *Users*
   page.
+
+### Updates
+
+Images and backends change only when you decide:
+
+- **Images:** pin the tested LocalAI image by digest. To pin the one that runs now:
+  ```bash
+  docker inspect --format '{{index .RepoDigests 0}}' $(docker compose images -q localai)
+  ```
+  It prints `localai/localai@sha256:…`; append the `sha256:…` part to the tag in `.env`, e.g.
+  `LOCALAI_TAG=master-gpu-nvidia-cuda-13@sha256:…`.
+  To update: set the new tag or digest, `docker compose pull && docker compose up -d`, test, then pin the new digest.
+  Traefik and Authentik are pinned to versions in `.env` (`TRAEFIK_TAG`, `AUTHENTIK_TAG`).
+- **Backends** are installed once and never upgraded automatically. Every install (on start from `LOCALAI_BACKENDS`, or
+  by an admin in the UI) must carry a valid signature of LocalAI's release pipeline (`LOCALAI_REQUIRE_BACKEND_INTEGRITY`).
+  Upgrade them deliberately in the UI (*Backends*) after an image update. To freeze a tested set completely, set
+  `LOCALAI_DISABLE_BACKEND_INSTALL=true`.
 
 ## Troubleshooting
 
@@ -296,4 +317,6 @@ For example bge-m3 and bge-reranker-v2-m3 need ~2.3 GB each, Kev-4B ~3 GB, Laya 
 | Model fails: `cudaMalloc failed: out of memory` | Lower `LOCALAI_MAX_ACTIVE_BACKENDS`. |
 | Model download fails with `401` / "Cannot access gated repo" | Gated model: accept its terms on huggingface.co and set `HF_TOKEN` in `.env` (then `docker compose up -d`). |
 | `load is in cooldown after a recent failure` | LocalAI waits after failed loads. Fix the config, then wait or `docker compose restart localai`. |
+| Backend install fails: `strict integrity: gallery "Official backend library" has no verification policy` | The installation was created by an image that registered LocalAI's backend library, which has no signature check. Switch to the signed gallery once: `docker compose exec -u 10001 localai /local-ai library disable official-backends`, then `… library enable localai-backends`, then `docker compose restart localai`. |
+| LocalAI won't start: `invalid catalog configuration` | A file under `/data/addons` was written by root (e.g. `docker compose exec` without `-u 10001`). Fix: `docker compose run --rm --no-deps --entrypoint chown localai -R 10001:10001 /data/addons`, then start again. |
 | Services stay "starting" on the first start | Normal for a few minutes (database setup, backend downloads). |

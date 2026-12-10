@@ -163,15 +163,25 @@ services:
       LOCALAI_WATCHDOG_IDLE: "true"
       LOCALAI_WATCHDOG_IDLE_TIMEOUT: ${LOCALAI_WATCHDOG_IDLE_TIMEOUT:-20m}
       LOCALAI_MAX_ACTIVE_BACKENDS: ${LOCALAI_MAX_ACTIVE_BACKENDS:-4}
+      # --- backends (inference engines): installed on start, signature-checked, never auto-upgraded ---
       LOCALAI_EXTERNAL_BACKENDS: ${LOCALAI_BACKENDS:-cuda12-transformers,cuda12-rerankers,cuda12-llama-cpp-development}
+      # Official backend gallery, with a policy: only images signed by LocalAI's release workflow
+      # (Sigstore keyless) are accepted. The newer "backend library" has no such check, so it is off.
+      LOCALAI_BACKEND_GALLERIES: '[{"name":"localai","url":"https://index.localai.io/backends","mirrors":["github:mudler/LocalAI/backend/index.yaml@master","oci://quay.io/go-skynet/local-ai-backends:gallery-backends"],"artifact_verification":{"issuer":"https://token.actions.githubusercontent.com","identity":"https://github.com/mudler/LocalAI/.github/workflows/gallery_publish.yml@refs/heads/master"},"verification":{"issuer":"https://token.actions.githubusercontent.com","identity_regex":"^https://github\\.com/mudler/LocalAI/\\.github/workflows/backend_merge\\.yml@refs/(heads/master|tags/.+)$$"}}]'
+      LOCALAI_ADDONS_BACKEND_LIBRARY: "false"
+      LOCALAI_REQUIRE_BACKEND_INTEGRITY: ${LOCALAI_REQUIRE_BACKEND_INTEGRITY:-true}
+      LOCALAI_AUTO_UPGRADE_BACKENDS: "false"
+      LOCALAI_AUTO_UPGRADE_ADDONS: "false"
+      LOCALAI_DISABLE_BACKEND_INSTALL: ${LOCALAI_DISABLE_BACKEND_INSTALL:-false}
+      # --- Hugging Face downloads (gated models need a read-only token) ---
       HF_TOKEN: ${HF_TOKEN:-}
+      HF_HOME: /data/home/.cache/huggingface    # in the data volume; newer images run as an unprivileged user
       # CA certificates in config/ca/ are trusted in addition to the system bundle.
       SSL_CERT_DIR: /etc/ssl/certs:/stack-ca
     volumes:
       - localai-models:/models
       - localai-backends:/backends
       - localai-data:/data
-      - hf-cache:/root/.cache/huggingface
       - ./config/ca:/stack-ca:ro
     deploy:
       resources:
@@ -210,4 +220,3 @@ volumes:
   localai-models: {}
   localai-backends: {}
   localai-data: {}
-  hf-cache: {}
