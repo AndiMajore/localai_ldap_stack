@@ -41,7 +41,8 @@ Traefik ──── ai.<domain> ───► LocalAI    models, API, web UI, us
 **Networks:** `frontend` connects Traefik, Authentik and LocalAI and gives them outbound access (LDAP, model
 downloads). `database` is an internal network without outside access; only Postgres, Authentik and LocalAI are on it.
 All containers run with `no-new-privileges`; Traefik additionally read-only and without Linux capabilities except
-binding its port. Container logs are rotated (5 × 20 MB per container).
+binding its port. LocalAI runs as an unprivileged user (uid 10001) without any capabilities; its start-up step keeps
+only the three it needs to hand the volumes over to that user. Its processes and, optionally, its RAM are limited. Container logs are rotated (5 × 20 MB per container).
 
 **Login flow:** a user opens `https://ai.<domain>`, clicks *Sign in with SSO*, logs in on `https://auth.<domain>`
 with their directory credentials, and lands back in LocalAI. There they create API keys for scripts and apps.
@@ -153,6 +154,8 @@ spaces or parentheses in **single quotes** (Compose would alter them otherwise).
 | `TRAEFIK_TAG`, `AUTHENTIK_TAG` | pinned versions | Image versions. |
 | `LOCALAI_TAG` | `master-gpu-nvidia-cuda-12` | LocalAI image. Decision models need a `master` build; on Blackwell GPUs use `master-gpu-nvidia-cuda-13`. Pin a digest in production. |
 | `LOCALAI_GPUS` | `all` | GPUs LocalAI may use: `all`, or IDs as listed by `nvidia-smi`, e.g. `1` or `0,1`. |
+| `LOCALAI_MEM_LIMIT` | `0` (no limit) | Max. system RAM for LocalAI and its backends, e.g. `64g`. Not GPU memory. If reached, the largest backend process is killed. |
+| `LOCALAI_PIDS_LIMIT` | `4096` | Max. processes and threads for LocalAI and its backends. |
 | `LOCALAI_REQUIRE_BACKEND_INTEGRITY` | `true` | Install only backend images signed by LocalAI's release pipeline (Sigstore). Unsigned or foreign images are refused. |
 | `LOCALAI_DISABLE_BACKEND_INSTALL` | `false` | `true` freezes the installed backends: no installs or upgrades, not even from the UI. |
 | `LOCALAI_BACKENDS` | `cuda12-transformers,cuda12-rerankers,cuda12-llama-cpp-development` | Backends installed on start. Prefix must match the image (`cuda12-`, `cuda13-`, `cpu-`); llama-cpp must be the `-development` build. |
@@ -276,8 +279,8 @@ For example bge-m3 and bge-reranker-v2-m3 need ~2.3 GB each, Kev-4B ~3 GB, Laya 
 ## Operations
 
 - **Logs / status:** `docker compose ps`, `docker compose logs -f <service>`.
-- **Commands inside LocalAI** (e.g. installing a backend by name) run as LocalAI's own user, not as root; files
-  root creates there can stop LocalAI from starting:
+- **Commands inside LocalAI** (e.g. installing a backend by name) run as LocalAI's own user. As root they fail with
+  `Permission denied`, because the container has no capabilities to override file permissions:
   `docker compose exec -u 10001 localai /local-ai backends install <name>`.
 - **Backup:** the volumes `postgres` (users, keys, configuration) and `localai-data` (the secret API keys are hashed
   with; without it, existing keys stop working). Models and backends can be downloaded again.
@@ -318,5 +321,6 @@ Images and backends change only when you decide:
 | Model download fails with `401` / "Cannot access gated repo" | Gated model: accept its terms on huggingface.co and set `HF_TOKEN` in `.env` (then `docker compose up -d`). |
 | `load is in cooldown after a recent failure` | LocalAI waits after failed loads. Fix the config, then wait or `docker compose restart localai`. |
 | Backend install fails: `strict integrity: gallery "Official backend library" has no verification policy` | The installation was created by an image that registered LocalAI's backend library, which has no signature check. Switch to the signed gallery once: `docker compose exec -u 10001 localai /local-ai library disable official-backends`, then `… library enable localai-backends`, then `docker compose restart localai`. |
-| LocalAI won't start: `invalid catalog configuration` | A file under `/data/addons` was written by root (e.g. `docker compose exec` without `-u 10001`). Fix: `docker compose run --rm --no-deps --entrypoint chown localai -R 10001:10001 /data/addons`, then start again. |
+| LocalAI won't start: `invalid catalog configuration` | A file under `/data/addons` was written by root (e.g. `docker compose exec` without `-u 10001` before the capabilities were dropped). Fix: `docker compose run --rm --no-deps --cap-add DAC_READ_SEARCH --entrypoint chown localai -R 10001:10001 /data/addons`, then start again. |
+| A backend dies with exit code 137 / `signal: killed`, or the log shows `fork: Resource temporarily unavailable` | `LOCALAI_MEM_LIMIT` or `LOCALAI_PIDS_LIMIT` reached. Check with `docker stats` and raise the value. |
 | Services stay "starting" on the first start | Normal for a few minutes (database setup, backend downloads). |

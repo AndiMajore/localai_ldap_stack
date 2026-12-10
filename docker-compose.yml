@@ -143,6 +143,12 @@ services:
   localai:
     <<: *defaults
     image: localai/localai:${LOCALAI_TAG:-master-gpu-nvidia-cuda-12}
+    # The image starts as root only to hand its volumes to an unprivileged user (uid 10001) and
+    # switch to it; these three capabilities are all that step needs. LocalAI itself runs without any.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID]
+    pids_limit: ${LOCALAI_PIDS_LIMIT:-4096}   # processes + threads of LocalAI and all loaded backends
+    mem_limit: ${LOCALAI_MEM_LIMIT:-0}        # system RAM (not GPU memory); 0 = no limit
     environment:
       LOCALAI_BASE_URL: https://${AI_HOST:-ai.${DOMAIN}}
       LOCALAI_MODELS_PATH: /models
