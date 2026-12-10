@@ -216,7 +216,11 @@ services:
     networks: [frontend, database]
 
 networks:
-  frontend: {}
+  frontend:
+    driver_opts:
+      # Fixed interface name, so the host firewall can allow exactly this network (README,
+      # "Reverse proxy requirements"). Max. 15 characters.
+      com.docker.network.bridge.name: br-stack-front
   database:
     internal: true
 

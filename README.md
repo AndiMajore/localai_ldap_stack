@@ -118,7 +118,7 @@ block), then lift the restriction.
 | Tell the stack the public scheme is https | `RequestHeader set X-Forwarded-Proto "https"` | Otherwise the login redirects to `http://` URLs and fails. |
 | Pass WebSockets | `ProxyPass … upgrade=websocket` | The Authentik login UI and LocalAI's live logs use them. |
 | Long timeouts | `ProxyTimeout 3600` | The first request to a model includes loading it; video generation can take long. |
-| Reachable from containers | Apache listens on `*:443` | LocalAI itself calls `https://auth.<domain>` (through the proxy) to verify logins. A host firewall must allow Docker containers to reach port 443 on the host, e.g. nftables: `iifname "br-*" tcp dport 443 accept` in the input chain (covers every Docker network, whatever its subnet). Symptom if blocked: *Sign in with SSO* gives 404, and `docker compose exec localai curl https://auth.<domain>` times out. |
+| Reachable from containers | Apache listens on `*:443` | LocalAI itself calls `https://auth.<domain>` (through the proxy) to verify logins. A host firewall must allow the stack's `frontend` network (interface `br-stack-front`) to reach port 443 on the host, e.g. nftables in the input chain: `iifname "br-stack-front" ip daddr <gateway> tcp dport 443 accept`, where `<gateway>` is the address `docker compose exec -u 10001 localai getent hosts auth.<domain>` prints. The broader `iifname "br-*" tcp dport 443 accept` (every Docker network) works too. Symptom if blocked: *Sign in with SSO* gives 404, and `docker compose exec localai curl https://auth.<domain>` times out. |
 
 If the proxy's certificate comes from an internal CA, put the CA certificate (PEM) into `config/ca/` so LocalAI
 trusts it.
